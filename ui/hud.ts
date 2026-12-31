@@ -141,6 +141,7 @@ export function createHud(game: () => Game, restart: () => void, resume: () => v
       set(ammoBox, first && u ? `${WEAPONS[u.role].name} &nbsp;<b>${u.mag}</b> / ${u.reserve}${u.reloadTicks ? '<br>Reloading' : u.mag === 0 ? '<br>R to reload' : ''}` : '');
       set(hint, first
         ? `${locked ? '' : 'Click to grab the mouse, or drag / arrow keys to look.<br>'}${d ? 'Right click aim, R reload, E strike, V view, F overhead, P pause' : 'WASD move, Shift run, click fire, R reload, Tab next soldier, 1-2 other group, F leave'}`
+        : d ? 'Click a soldier. Right click the ground to order the squad. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. ` numbers'
         : 'Click a soldier or press 1-2. Right click the ground to order. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. J answer a call. ` numbers');
       show(cross, first);
 

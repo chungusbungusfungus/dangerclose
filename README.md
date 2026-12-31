@@ -4,7 +4,17 @@ A single-player PC game where you command the military in a zombie outbreak. Run
 
 ![Overseer view of a squad holding an intersection](mockups/1-on-the-street.png)
 
-**Status:** planning. Nothing is playable yet.
+**Status:** a one-block demo is playable.
+
+## Play the demo (Windows)
+
+1. Install Node.js 22 or newer from [nodejs.org](https://nodejs.org).
+2. Get this branch: `git clone -b claude/optimistic-pasteur-76nybu https://github.com/chungusbungusfungus/dangerclose.git`
+3. Double-click `play.bat` in the folder. The first run installs; a browser tab then opens. Use Chrome or Edge.
+
+WASD move, Shift run, mouse look, left click fire, right click aim, R reload, E strike, V first or third person,
+Tab next soldier, F overhead, P or Esc pause, backquote for frame rate. If it runs slowly, add `?quality=low` to the
+address. The old two-squad battle is at `?mode=battle`.
 
 | File | What it is |
 |---|---|
