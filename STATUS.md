@@ -15,6 +15,7 @@ Rewrite this file at the end of every work session. Keep it under one page.
 - New art is in the game: street built from the sim's boxes (`buildings/level.ts`), animated soldiers and dead (`view-overseer/actors.ts`, `characters/animate.ts`), first-person arms and rifle, game lighting. `tools/clip.ts` records scripted play.
 
 ## Next
+**Now: `DEMO.md`, leg 1 (Nathan asked for a one-block playable demo first).** The list below waits.
 1. Nathan plays it on a real machine: frame rate, mouse aim, WebGPU.
 2. Re-render `5-mockup5-day` and `-night` and look at every shot.
 3. Stop at the look gate.
