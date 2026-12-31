@@ -22,4 +22,6 @@ Rewrite this file at the end of every work session. Keep it under one page.
 - An art budget, if free assets fall short.
 
 ## Decisions made since the plan
-- (date, decision, why)
+- 2026-12-31: Free art only for now; no paid packs. Nathan's call ("make the free version the best you can").
+- 2026-12-31: Network allows Poly Haven, ambientCG, Mixamo and MakeHuman download hosts (Nathan approved). Mixamo still needs an Adobe account, not made.
+- 2026-12-31: In first person R reloads and J answers a radio call (the plan gave R both jobs).
