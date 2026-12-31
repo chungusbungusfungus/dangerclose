@@ -6,8 +6,9 @@ import {
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { loadCharacter, type Character } from '../characters/load.ts';
 import { bake, fewerStrands } from '../characters/crowd.ts';
-import { collapse, flinch, frame, lunge, mix, recoil, turn, type Frame } from '../characters/animate.ts';
+import { flinch, frame, lunge, mix, recoil, turn, type Frame } from '../characters/animate.ts';
 import { LEGS, loadClips, play, type Clip } from '../characters/clips.ts';
+import { startFall, type Fall } from '../characters/fall.ts';
 import { loadRifle, type Rifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
 import type { Unit, World, Zombie } from '../sim/index.ts';
@@ -33,7 +34,8 @@ interface Actor {
   phase: number;         // seconds into the walk
   pace: number;          // smoothed metres per second
   heading: number;       // way of travel, in the same terms as root.rotation.y
-  fall: Frame;           // the last living frame, going limp
+  spare: Frame;          // scratch for mixing poses
+  fall: Fall | null;     // the ragdoll, once dead
   x: number; z: number; yaw: number;
   health: number;
   hurt: number;          // 0..1, fading
@@ -101,7 +103,7 @@ async function actor(name: string, pose: string, kind: keyof typeof LEVELS, seed
   root.add(character.group);
   return {
     character, root, surfaces: levelsOf(meshes, LEVELS[kind]), level: -1, floor: floors.get(name)!, pose: frame(),
-    phase: (seed * 2.39) % 6.28, pace: 0, heading: 0, fall: frame(), x: 0, z: 0, yaw: 0, health: 0, hurt: 0, dead: -1, seed, fresh: true,
+    phase: (seed * 2.39) % 6.28, pace: 0, heading: 0, spare: frame(), fall: null, x: 0, z: 0, yaw: 0, health: 0, hurt: 0, dead: -1, seed, fresh: true,
   };
 }
 
@@ -185,7 +187,11 @@ export async function createActors(world: World) {
 
   /** Follow the sim: position, facing, pace, and how far through dying. Returns false when nothing moved. */
   const follow = (a: Actor, e: Unit | Zombie, dt: number): boolean => {
-    if (a.fresh) Object.assign(a, { x: e.x, z: e.z, yaw: e.yaw, health: e.health, dead: e.alive ? -1 : 1.19, fresh: false, hurt: 0, pace: 0, level: -1 });
+    if (a.fresh) Object.assign(a, { x: e.x, z: e.z, yaw: e.yaw, health: e.health, dead: e.alive ? -1 : 0, fresh: false, hurt: 0, pace: 0, level: -1, fall: null });
+    if (!e.alive && a.fall) {
+      a.dead += dt;
+      return true;
+    }
     const ease = Math.min(1, dt * 22);
     const px = a.x, pz = a.z;
     a.x += (e.x - a.x) * ease;
@@ -199,20 +205,21 @@ export async function createActors(world: World) {
     if (e.health < a.health) a.hurt = 1;
     a.health = e.health;
     a.hurt = Math.max(0, a.hurt - dt * 4);
-    if (!e.alive) {
-      if (a.dead > 1.2) return false;   // lies still from here on
-      a.dead = Math.max(0, a.dead) + dt;
-    } else a.dead = -1;
+    if (!e.alive) a.dead = Math.max(0, a.dead) + dt;
+    else {
+      a.dead = -1;
+      a.fall = null;
+    }
     return true;
   };
 
-  /** Where the body is: upright, or tipping over onto the road. */
+  const groundAt = (x: number, z: number) =>
+    Math.abs(x) > 5.1 && Math.abs(z) > 5.1 && Math.abs(x - 55) > 5.1 ? 0.13 : 0;
+
+  /** Where the body stands. */
   const stand = (a: Actor, scale: number, floor: number) => {
-    const t = a.dead < 0 ? 0 : Math.min(1, a.dead / 0.75);
-    const tip = t * t * (a.seed % 3 === 0 ? 1 : -1);
-    const onWalk = Math.abs(a.x) > 5.1 && Math.abs(a.z) > 5.1 && Math.abs(a.x - 55) > 5.1;
-    a.root.position.set(a.x, (onWalk ? 0.13 : 0) - floor * scale * (1 - t * t) + 0.13 * t * t, a.z);
-    a.root.rotation.set(tip * Math.PI / 2, a.yaw + Math.PI, 0);
+    a.root.position.set(a.x, groundAt(a.x, a.z) - floor * scale, a.z);
+    a.root.rotation.set(0, a.yaw + Math.PI, 0);
   };
 
   const place = (a: Actor, camera: PerspectiveCamera, kind: keyof typeof LEVELS) => {
@@ -223,20 +230,66 @@ export async function createActors(world: World) {
     setLevel(a, LEVELS[kind].findIndex((l) => far * (camera.fov / 70) < l.within));
   };
 
-  /** Collapse from whatever was last drawn alive. */
-  const fall = (a: Actor) => {
-    const f = a.fall;
-    for (let i = 0; i < 3; i++) f.root[i] = a.pose.root[i];
-    for (const name in a.pose.bones) {
-      const q = (f.bones[name] ??= [0, 0, 0, 1]);
-      for (let i = 0; i < 4; i++) q[i] = a.pose.bones[name][i];
+  /** Which way the blow that killed came from: the round that hit, else the nearest thing that bites. */
+  const struckBy = (w: World, id: number, x: number, z: number): [number, number, number, number] => {
+    const shot = w.events.findLast((e) => e.type === 'shot' && e.hit.kind !== 'none' && 'id' in e.hit && e.hit.id === id);
+    let from: { x: number; z: number } | undefined;
+    let height = 1.2, force = 2.6;
+    if (shot?.type === 'shot' && w.tick - shot.tick < 6) {
+      from = { x: shot.from[0], z: shot.from[2] };
+      height = shot.to[1];
+    } else {
+      const blow = w.events.findLast((e) => e.type === 'melee' && w.tick - e.tick < 6);
+      if (blow?.type === 'melee') {
+        from = w.units.find((u) => u.id === blow.by);
+        force = 3.4;
+      } else {
+        from = w.zombies.find((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 1.8);
+        force = 1.4;
+      }
     }
-    collapse(f, Math.min(1, a.dead / 0.75), a.seed);
-    a.character.apply(f);
+    const dx = from ? x - from.x : 0, dz = from ? z - from.z : 0;
+    const d = Math.hypot(dx, dz) || 1;
+    return [dx / d, dz / d, height, force];
+  };
+
+  /** A ragdoll from whatever was last drawn alive, thrown the way it was hit. */
+  const die = (w: World, a: Actor, id: number) => {
+    const [dx, dz, height, force] = struckBy(w, id, a.x, a.z);
+    const r = (n: number) => Math.abs(Math.sin(a.seed * 12.9898 + n * 78.233) * 43758.5453) % 1;
+    const feet = groundAt(a.x, a.z);
+    const moving = [Math.sin(a.heading) * a.pace * 0.6, Math.cos(a.heading) * a.pace * 0.6];
+    // the legs give way to one side, so the dead do not stand balanced
+    const slip = (r(1) - 0.5) * 1.6;
+    let n = 2;
+    a.fall = startFall(a.character, a.root, a.pose, (joint, at) => {
+      const near = Math.max(0, 1 - Math.abs(at[1] - feet - height) / 0.9);
+      const push = force * (0.25 + near);
+      const knee = joint === 'lKnee' || joint === 'rKnee';
+      const loose = () => (r(n++) - 0.5) * 0.7;
+      return [
+        moving[0] + dx * push + (knee ? Math.sin(a.yaw + Math.PI) * 1.2 + dz * slip : loose()),
+        knee ? -0.6 : loose() * 0.5,
+        moving[1] + dz * push + (knee ? Math.cos(a.yaw + Math.PI) * 1.2 - dx * slip : loose()),
+      ];
+    }, groundAt, w.boxes);
+  };
+
+  /** Carry on a fall; the body's place follows where it has landed. */
+  const lie = (w: World, a: Actor, id: number, dt: number) => {
+    if (!a.fall) {
+      die(w, a, id);
+      // a soldier's rifle goes down in the hand that held it
+      const rifle = (a as Soldier).rifle;
+      if (rifle) a.character.group.getObjectByName('mixamorigRightHand')!.attach(rifle.group);
+    }
+    if (!a.fall!.step(dt)) return;
+    [a.x, , a.z] = a.fall!.at();
   };
 
   const soldier = (w: World, u: Unit, a: Soldier, camera: PerspectiveCamera, dt: number, hidden: number | null) => {
     const moving = follow(a, u, dt);
+    if (u.alive && a.rifle.group.parent !== a.character.group) a.character.group.add(a.rifle.group);
     const shot = w.events.findLast((e) => e.type === 'shot' && e.by === u.id);
     if (shot && shot.tick !== a.shot) { a.shot = shot.tick; a.kick = 1; a.flash.rotation.z = Math.random() * 6.3; }
     const blow = w.events.findLast((e) => e.type === 'melee' && e.by === u.id);
@@ -247,12 +300,12 @@ export async function createActors(world: World) {
     const aiming = u.alive && (u.targetId !== null || u.driver === 'player' || (shot && w.tick - shot.tick < 30));
     a.aim += ((aiming ? 1 : 0) - a.aim) * Math.min(1, dt * 7);
     // a little under the floor standing, so bent knees in the stride do not leave the boots floating
-    stand(a, 1, a.floor);
+    if (!a.fall) stand(a, 1, a.floor);
     place(a, camera, 'soldier');
     if (u.id === hidden) a.root.visible = false;
     // the fallen are posed even off screen, or they freeze halfway down
-    if (!moving || (!a.root.visible && u.alive)) return;
-    if (!u.alive) return fall(a);
+    if (!u.alive) return lie(w, a, u.id, dt);
+    if (!moving || !a.root.visible) return;
     const { ready, aim } = a.character.poses;
     const f = mix(a.pose, ready, aim, a.aim);
 
@@ -289,17 +342,17 @@ export async function createActors(world: World) {
     gun.quaternion.set(...from.quaternion).slerp(aimed.set(...to.quaternion), a.aim).premultiply(tilt);
   };
 
-  const zombie = (z: Zombie, a: Body, camera: PerspectiveCamera, dt: number) => {
+  const zombie = (w: World, z: Zombie, a: Body, camera: PerspectiveCamera, dt: number) => {
     const moving = follow(a, z, dt);
     // the recordings stand on the floor already
-    stand(a, a.root.scale.y, 0);
+    if (!a.fall) stand(a, a.root.scale.y, 0);
     place(a, camera, 'zombie');
-    if (!moving || (!a.root.visible && z.alive)) return;
-    if (!z.alive) return fall(a);
+    if (!z.alive) return lie(w, a, z.id, dt);
+    if (!moving || !a.root.visible) return;
     const { lurch, reach } = a.character.poses;
     // arms come up as they close in
     const near = z.attackCooldown > 0 ? 1 : 0.2 + 0.2 * Math.sin(z.id);
-    const hunched = mix(a.fall, lurch, reach, near);
+    const hunched = mix(a.spare, lurch, reach, near);
     const f = mix(a.pose, lurch, reach, near);
     const gait: Clip = z.speed > 2 ? clips.run : z.id % 3 === 0 ? clips.limp : clips.walk;
     const amount = Math.min(1, a.pace / 0.5);
@@ -344,7 +397,7 @@ export async function createActors(world: World) {
       for (const a of [...taken.values()]) if (!living.has(a.id!)) release(a);
       for (const z of w.zombies) {
         const a = bodyFor(z);
-        if (a) zombie(z, a, camera, dt);
+        if (a) zombie(w, z, a, camera, dt);
       }
     },
   };
