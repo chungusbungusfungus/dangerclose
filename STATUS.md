@@ -39,6 +39,7 @@ J (or backquote) for the frame rate, radio calls moved to T.
 - No throw, crouch or aim up and down animation beyond the upper-body tilt.
 - Two soldier faces repeat; the machine gunner and medic carry the rifle. Zombies are eight bodies.
 - From above, soldiers are small and dark; the rings do the work.
+- Night is dark enough that zombies are hard to pick out at range.
 - Triangles far over plan in the source models. Building look pictures predate the lighter meshes.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
