@@ -1,4 +1,5 @@
-// All sound, made from noise and oscillators as it is needed: no recordings. Reads the sim, never changes it.
+// Gunfire, the dead and the reload are CC0 recordings (public/assets/audio, see ASSETS.md); impacts, steps and
+// wind are made from noise as needed. Reads the sim, never changes it.
 import { WEAPONS, type SimEvent, type Unit, type World } from '../sim/index.ts';
 
 /** Where the listener is and which way they face (yaw 0 looks -z, as in the sim). */
@@ -71,39 +72,36 @@ export function createSound(ctx: BaseAudioContext) {
     o.stop(at + length + 0.02);
   };
 
-  const gunshot = (into: AudioNode) => {
-    burst(into, 'lowpass', 9000, 700, 0.9, 0.16);
-    tone(into, 'sine', 160, 45, 0.8, 0.13);
-    burst(into, 'highpass', 3000, 2000, 0.35, 0.04);
-    // the street throwing it back
-    burst(into, 'lowpass', 1100, 250, 0.16, 0.7, 0.07, 0.04);
-  };
-  const click = (into: AudioNode, delay: number, pitch: number, loud: number) => {
-    burst(into, 'bandpass', pitch, pitch * 0.8, loud, 0.035, delay);
-    tone(into, 'triangle', pitch * 0.5, pitch * 0.3, loud * 0.4, 0.025, delay);
-  };
-  /** A dead voice: a rough low note through two mouth-like resonances. */
-  const groan = (into: AudioNode, pitch: number, length: number, loud: number) => {
-    const at = ctx.currentTime;
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(pitch, at);
-    o.frequency.linearRampToValueAtTime(pitch * (1.05 + Math.random() * 0.2), at + length * 0.4);
-    o.frequency.linearRampToValueAtTime(pitch * 0.7, at + length);
-    const shake = ctx.createOscillator(), depth = ctx.createGain();
-    shake.frequency.value = 18 + Math.random() * 14;
-    depth.gain.value = pitch * 0.09;
-    shake.connect(depth).connect(o.frequency);
-    const body = env(into, at, loud, length * 0.25, length);
-    for (const [f, q] of [[380 + Math.random() * 220, 6], [900 + Math.random() * 400, 9]]) {
-      const mouth = ctx.createBiquadFilter();
-      mouth.type = 'bandpass';
-      mouth.frequency.value = f;
-      mouth.Q.value = q;
-      o.connect(mouth).connect(body);
+  // the recordings arrive while the game starts; until one has, its sound is simply missing
+  const sets = { rifle: 4, mg: 4, moan: 11, growl: 8, reload: 1, clip: 1 };
+  const clips: Record<string, AudioBuffer[]> = {};
+  for (const [name, many] of Object.entries(sets)) {
+    clips[name] = [];
+    for (let i = 1; i <= many; i++) {
+      const file = many > 1 ? `${name}${i}` : name;
+      fetch(`./assets/audio/${file}.mp3`)
+        .then((r) => r.arrayBuffer())
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buffer) => clips[name].push(buffer))
+        .catch((error) => console.warn(`sound ${file}`, error));
     }
-    count(o);
-    for (const s of [o, shake]) { s.start(at); s.stop(at + length + 0.02); }
+  }
+  const lastPick: Record<string, number> = {};
+  /** One of a set, never the same twice running, a little higher or lower each time. */
+  const sample = (into: AudioNode, name: string, loud: number, rate = 1, spread = 0.08, delay = 0, from = 0, length?: number) => {
+    const set = clips[name];
+    if (!set.length) return;
+    let i = Math.floor(Math.random() * set.length);
+    if (i === lastPick[name]) i = (i + 1) % set.length;
+    lastPick[name] = i;
+    const source = ctx.createBufferSource();
+    source.buffer = set[i];
+    source.playbackRate.value = rate * (1 + (Math.random() - 0.5) * spread);
+    const gain = ctx.createGain();
+    gain.gain.value = loud;
+    source.connect(gain).connect(into);
+    count(source);
+    source.start(ctx.currentTime + delay, from, length);
   };
 
   // wind down the street, for as long as the game runs
@@ -143,7 +141,8 @@ export function createSound(ctx: BaseAudioContext) {
         if (e.type === 'shot') {
           const own = e.by === driven?.id;
           // one's own gun is always heard
-          if (own || voices < MAX_VOICES) gunshot(place(ear, own ? ear.x : e.from[0], own ? ear.z : e.from[2]));
+          const gun = world.units.find((m) => m.id === e.by)?.role === 'gunner' ? 'mg' : 'rifle';
+          if (own || voices < MAX_VOICES) sample(place(ear, own ? ear.x : e.from[0], own ? ear.z : e.from[2]), gun, own ? 0.9 : 0.7, 1, 0.06);
           if (e.hit.kind !== 'none' && voices < MAX_VOICES) {
             const into = place(ear, e.to[0], e.to[2]);
             if (e.hit.kind === 'zombie' || e.hit.kind === 'unit') burst(into, 'bandpass', 700, 220, 0.9, 0.09, 0.02);
@@ -160,12 +159,16 @@ export function createSound(ctx: BaseAudioContext) {
           const at = z ?? world.units.find((m) => m.id === e.id);
           if (!at || voices >= MAX_VOICES) continue;
           const into = place(ear, at.x, at.z);
-          groan(into, z ? 95 : 160, 0.45, 2.4);
+          sample(into, 'growl', 0.8, z ? 0.85 : 1.15);
           // the body meeting the road
           burst(into, 'lowpass', 500, 90, 0.8, 0.18, 0.45 + Math.random() * 0.2);
         } else if (e.type === 'bite') {
           const u = world.units.find((m) => m.id === e.id);
-          if (u && voices < MAX_VOICES) burst(place(ear, u.x, u.z), 'bandpass', 1100, 300, 0.9, 0.16);
+          if (u && voices < MAX_VOICES) {
+            const into = place(ear, u.x, u.z);
+            sample(into, 'growl', 1, 1);
+            burst(into, 'bandpass', 1100, 300, 0.9, 0.16);
+          }
         }
       }
 
@@ -173,18 +176,19 @@ export function createSound(ctx: BaseAudioContext) {
       nextGroan -= dt;
       if (nextGroan <= 0) {
         const near = world.zombies.filter((z) => z.alive && Math.hypot(z.x - ear.x, z.z - ear.z) < 30);
-        nextGroan = near.length ? 0.35 + (Math.random() * 3) / Math.sqrt(near.length) : 0.5;
+        nextGroan = near.length ? 0.7 + (Math.random() * 3.5) / Math.sqrt(near.length) : 0.5;
         const z = near[Math.floor(Math.random() * near.length)];
-        if (z && voices < MAX_VOICES) groan(place(ear, z.x, z.z), 65 + (z.id % 7) * 11, 0.7 + Math.random() * 0.9, 2.4);
+        // each throat has its own pitch
+        if (z && voices < MAX_VOICES) sample(place(ear, z.x, z.z), 'moan', 1.3, 0.82 + (z.id % 7) * 0.045, 0.06);
       }
 
       const own = place.bind(null, ear, ear.x, ear.z);
       if (driven && driven.id === who) {
-        // magazine out, dropped, in, slapped home: timed with the hands (characters/reload.ts)
+        // the magazine out, then in and the bolt home: timed with the hands (characters/reload.ts)
         const p = driven.reloadTicks ? 1 - driven.reloadTicks / WEAPONS[driven.role].reloadTicks : 0;
-        for (const [at, pitch, loud] of [[0.2, 2600, 0.5], [0.34, 1500, 0.4], [0.73, 1800, 0.7], [0.8, 3200, 0.8]]) {
-          if (reloading < at && p >= at) click(own(), 0, pitch, loud);
-        }
+        if (reloading < 0.2 && p >= 0.2) sample(own(), 'reload', 0.9, 1, 0, 0, 0.15, 0.4);
+        if (reloading < 0.45 && p >= 0.45) sample(own(), 'clip', 0.45, 0.8, 0);
+        if (reloading < 0.68 && p >= 0.68) sample(own(), 'reload', 1, 1, 0, 0, 0.92, 0.6);
         reloading = p;
         if (driven.health < health) tone(own(), 'sawtooth', 170, 95, 0.3, 0.28);
         if (last) walked += Math.hypot(driven.x - last.x, driven.z - last.z);
