@@ -14,25 +14,32 @@ Rewrite this file at the end of every work session. Keep it under one page.
 ## Done since
 - New art is in the game: street built from the sim's boxes (`buildings/level.ts`), animated soldiers and dead (`view-overseer/actors.ts`, `characters/animate.ts`), first-person arms and rifle, game lighting. `tools/clip.ts` records scripted play.
 
+Leg 3 also took Nathan's playtest: click-to-play screen with fast or full graphics, load progress and errors on
+screen, a fallback when WebAssembly is blocked (the likely endless "Loading"), textures capped (character
+textures alone were about 2.1 GB unpacked), slower walk and run, recoil, smaller flash and none through the
+sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie walk (`tools/zombie.ts`),
+J (or backquote) for the frame rate, radio calls moved to T.
+
 ## Next
-`DEMO.md` legs 1 and 2 are done: a playable one-block demo (`npm start` or `play.bat`; old battle at
-`?mode=battle`), also a private web page (`tools/web/README.md`). **Now leg 3.**
-1. Nathan plays it: frame rate (backquote), mouse aim, sound, how it feels.
-2. Leg 3. After the demo: the old list (look shots, look gate).
+1. Nathan plays it on the Omen: `play.bat`, Chrome or Edge set to High performance graphics. Frame rate (J),
+   reload, sounds, recoil, the walk, whether it still chops.
+2. Then the old list (look shots, look gate).
 
 ## Broken or unproven
-- No frame rate measured (no GPU here); only headless WebGL2. A 30-zombie view draws about 2,000 calls and 7.6M
-  triangles a frame (`?quality=low`: 1,600 and 5.3M).
-- Sound has never been heard by a person: each one was only checked to make a signal.
-- Falls: bodies pass through each other and the living; a dead soldier's rifle stays stuck to the hand; seen only
-  in a few screenshots (walls are covered by a test, not looked at).
-- Reload: framed for a wide screen; squadmates' reload not looked at closely.
-- Walking: feet still slide, the side step lifts the knee oddly from behind, backing steps look hurried.
+- No frame rate measured (no GPU here); only headless WebGL2. Fast graphics draws about 1,200 calls and 5M
+  triangles in a fight. None of the choppiness fixes is proven on real hardware, and WebGPU never ran.
+- The endless "Loading" cause is a guess: it was reproduced by blocking WebAssembly, not seen on his machine.
+- "Reload does not work" was not reproduced: R works with a part-used magazine, and now says so when full.
+- No sound has been heard by a person. Recordings were chosen by source and loudness, not by ear. The reload
+  sound is from an airsoft gun; impacts, steps and wind are still synthesised.
+- Recoil is small and untried with a mouse.
+- Fast graphics has no post effects and the dead throw no shadows, so it looks flatter.
+- Falls: bodies pass through each other; a dead soldier's rifle stays stuck to the hand.
+- Soldiers' walking: feet slide, the side step lifts the knee oddly, backing looks hurried.
 - No throw, crouch or aim up and down animation beyond the upper-body tilt.
 - Two soldier faces repeat; the machine gunner and medic carry the rifle. Zombies are eight bodies.
 - From above, soldiers are small and dark; the rings do the work.
-- Possible stutter the first time each effect appears (shaders compile then).
-- Triangles far over plan in the source models. Building look pictures predate leg 2's lighter meshes.
+- Triangles far over plan in the source models. Building look pictures predate the lighter meshes.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
@@ -41,7 +48,7 @@ Rewrite this file at the end of every work session. Keep it under one page.
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.
 - 2026-12-31: Own cloud environment `dangerclose` (art download hosts, `npm ci` setup script, unproven in a fresh chat). Mixamo needs an Adobe account, not made.
-- 2026-12-31: In first person R reloads and J answers a radio call.
+- 2026-12-31: In first person R reloads; J shows the frame rate and T answers a radio call.
 - 2026-12-31: Nathan wants usage saved: few agents, short chats.
 
 ## Art rebuilds

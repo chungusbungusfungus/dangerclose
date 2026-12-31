@@ -46,7 +46,8 @@ The plan for this leg, as built:
 - Speed: in a 30-zombie view, 11.9M to 7.6M triangles a frame; `?quality=low` 9.6M to 5.3M, 0.8 resolution.
 - Web page updated (`tools/web/README.md`). 29 tests pass.
 
-## Leg 3: prove it and show Nathan
+## Leg 3: prove it and show Nathan (done)
 Nathan cancelled a long headless recording: send a few screenshots and the link, not a clip. Play it through
 headless (a couple of waves, die, restart, overhead and back, night, `?quality=low`), fix what breaks, say plainly
 what still looks fake or is untested (list in `STATUS.md`), and ask for his frame rate (backquote key) on the Omen.
+Done, with Nathan's playtest fixes on top (see `STATUS.md`). Next: his results from the Omen.

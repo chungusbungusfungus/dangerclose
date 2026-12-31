@@ -10,3 +10,7 @@ Slug `d4fd58bc-7ee0-4676-8c8b-79506da660c7`. To update it after a change:
    through `<img>`), plus a `claude:search` meta tag. Add `notices.txt` (three.js licence and ASSETS.md).
 4. Publish the files to the same slug. At most 64 MiB a call. If only code changed, skip step 2 and send just
    `index.html` and the new `.js`, removing the old `.js`.
+
+The built page opens on a title screen and loads nothing heavy until a button is pressed; it suggests fast
+graphics. Sounds and `motion.json` are ordinary files under `assets/`: send them too when they change.
+`notices.txt` is three.js's licence followed by `ASSETS.md`.
