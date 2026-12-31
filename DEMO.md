@@ -18,7 +18,11 @@ Play clips at `actual speed / clip speed` so feet do not slide. To rebuild:
 `git clone --depth 1 --filter=blob:none --sparse https://github.com/una-dinosauria/cmu-mocap` (outside the repo),
 `git sparse-checkout set data/009 data/020 data/021 data/035 data/077 data/137 data/139 data/140`.
 
-## Leg 1: the playable demo
+## Leg 1: the playable demo (done)
+Playable: `npm start`, or the private web page (see `tools/web/README.md`). 26 tests pass. Seen only in headless
+WebGL2; nobody has played it with a real mouse. Seen in frames and still to fix (leg 2): stiff bodies, reload has no
+hand motion, soldiers' legs sometimes drop into a deep lunge when moving sideways or back, no sound.
+The plan for this leg, as built:
 - Sim (`createWorld` scenario `demo`, default scenario and its tests unchanged): one block. One intersection at
   0,0, all arms closed about 40-46 m out (end walls must be sim boxes, and `buildings/level.ts` must face them;
   it assumes two junctions and BOUNDS today). One group: player sergeant plus two squadmates.

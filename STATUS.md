@@ -4,7 +4,7 @@ Rewrite this file at the end of every work session. Keep it under one page.
 
 **Current baton:** 1, two proofs (not finished, look gate not passed)
 **Last finished:** 0, set up
-**Playable build:** `npm start`, now with the finished art in both views (day; `?time=night`, `?quality=low`).
+**Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
 
 ## Done
@@ -15,10 +15,10 @@ Rewrite this file at the end of every work session. Keep it under one page.
 - New art is in the game: street built from the sim's boxes (`buildings/level.ts`), animated soldiers and dead (`view-overseer/actors.ts`, `characters/animate.ts`), first-person arms and rifle, game lighting. `tools/clip.ts` records scripted play.
 
 ## Next
-**Now: `DEMO.md`, leg 1 (Nathan asked for a one-block playable demo first).** The list below waits.
-1. Nathan plays it on a real machine: frame rate, mouse aim, WebGPU.
-2. Re-render `5-mockup5-day` and `-night` and look at every shot.
-3. Stop at the look gate.
+`DEMO.md` leg 1 is done: a playable one-block demo (`npm start` or `play.bat`; old battle at `?mode=battle`), also a
+private web page (`tools/web/README.md`). **Now leg 2.**
+1. Nathan plays it: frame rate (backquote), mouse aim, how it feels.
+2. Leg 2, then leg 3. After the demo: the old list (look shots, look gate).
 
 ## Broken or unproven
 - No frame rate measured (no GPU here); checked only in headless WebGL2. Mid-fight it draws about 2,000-2,500 calls and 14-15M triangles a frame, mostly buildings (not simplified yet). `?quality=low` does not lower that.
