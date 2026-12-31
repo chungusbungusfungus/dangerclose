@@ -33,7 +33,7 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
   view.rotation.y = Math.PI;
   root.add(view);
   camera.add(root);
-  const flash = muzzleFlash(new Vector3(0, 0.018, 0.045), new Vector3(0, 0, 1), 0.4, 2, 0);
+  const flash = muzzleFlash(new Vector3(0, 0.018, 0.045), new Vector3(0, 0, 1), 0.17, 2, 0);
   rifle.muzzle.add(flash);
   // always lit at some strength (zero when unused), so nothing is rebuilt when it fires
   const light = new PointLight(0xffb468, 0, 7, 2);
@@ -68,8 +68,10 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       const shot = world.events.findLast((e) => e.type === 'shot' && e.by === unit.id);
       if (shot && shot.tick !== lastShot) { lastShot = shot.tick; kick = 1; flash.rotation.z = Math.random() * 6.3; }
       kick = Math.max(0, kick - dt * 9);
-      flash.visible = !!shot && world.tick - shot.tick <= 1;
-      light.intensity = flash.visible ? 5 : 0;
+      const firing = !!shot && world.tick - shot.tick <= 1;
+      // through the sight there is no flash at all, only a little light on the gun
+      flash.visible = firing && !aiming;
+      light.intensity = firing ? (aiming ? 0.6 : 2.2) : 0;
       // to the shoulder while firing, and for a moment after
       raise += ((aiming || (shot && world.tick - shot.tick < 24) ? 1 : 0) - raise) * Math.min(1, dt * 14);
       sights += ((aiming && !unit.reloadTicks ? 1 : 0) - sights) * Math.min(1, dt * 12);
@@ -92,9 +94,14 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       root.position.set(
         Math.cos(bob / 2) * 0.008 * sway * loose - reload * 0.06 - jab * 0.08,
         -Math.abs(Math.sin(bob / 2)) * 0.012 * sway * loose + reload * 0.15 + jab * 0.03,
-        kick * 0.035 - reload * 0.07 - jab * 0.28,
+        kick * 0.065 - reload * 0.07 - jab * 0.28,
       );
-      root.rotation.set(kick * 0.028 * loose, jab * 0.5, 0);
+      // the knock of the fresh magazine going home, and of the bolt after it
+      const p = reloadProgress(unit);
+      const knock = (at: number) => Math.max(0, 1 - Math.abs(p - at) / 0.035);
+      root.position.y += knock(0.79) * 0.018 + knock(0.93) * 0.008;
+      root.position.z += knock(0.93) * 0.022;
+      root.rotation.set(kick * 0.06 * (1 - sights * 0.6) - knock(0.79) * 0.03, jab * 0.5, 0);
       if (reload > 0.001) {
         // muzzle up and rolled over about the grip, so the magazine can be seen going in and out
         root.rotation.x += reload * 0.24;

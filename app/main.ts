@@ -1,5 +1,7 @@
 import { createRenderer } from './renderer.ts';
 import { startGame } from './play.ts';
+import { loadingScreen, titleScreen } from './loading.ts';
+import { quality, setQuality, type Tier } from '../effects/quality.ts';
 import { lookShots } from '../lookcheck/shots.ts';
 
 declare global { interface Window { __ready?: boolean; __error?: string; __dc?: Awaited<ReturnType<typeof startGame>> } }
@@ -27,15 +29,22 @@ async function main() {
     window.__ready = true;
     return;
   }
-  const renderer = await createRenderer(innerWidth, innerHeight);
-  document.body.appendChild(renderer.domElement);
-  const loading = document.createElement('div');
-  loading.textContent = 'Loading the street…';
-  loading.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;font-size:22px';
-  document.body.appendChild(loading);
-  window.__dc = await startGame(renderer);
-  loading.remove();
-  window.__ready = true;
+  // the tools drive the game themselves and skip the title screen
+  const manual = params.has('manual');
+  const asked = params.get('quality') as Tier | null;
+  const tier = asked ?? (manual ? 'high' : await titleScreen());
+  const screen = loadingScreen();
+  try {
+    setQuality(tier);
+    const renderer = await createRenderer(innerWidth, innerHeight, quality.pixelRatio, tier !== 'low');
+    document.body.appendChild(renderer.domElement);
+    window.__dc = await startGame(renderer, tier);
+    screen.done();
+    window.__ready = true;
+  } catch (err) {
+    screen.fail(err);
+    throw err;
+  }
 }
 
 main().catch((err) => {

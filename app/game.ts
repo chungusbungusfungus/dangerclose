@@ -1,7 +1,7 @@
 // Turns player actions into sim commands. No DOM and no graphics, so tests drive the game
 // through exactly the same calls the keyboard and mouse make.
 import { aimFromCamera, shoulderCamera } from './aim.ts';
-import { applyCommand, createWorld, direction, dist, raycast, step, yawTo, DT, EYE_HEIGHT, type Command, type OrderKind, type PlayerInput, type Scenario, type Unit, type World } from '../sim/index.ts';
+import { applyCommand, createWorld, direction, dist, raycast, step, yawTo, DT, EYE_HEIGHT, WEAPONS, type Command, type OrderKind, type PlayerInput, type Scenario, type Unit, type World } from '../sim/index.ts';
 
 export type Mode = 'overseer' | 'first';
 export const LOOK_SPEED = 0.0024;   // radians per pixel of mouse travel
@@ -33,6 +33,9 @@ export class Game {
   private firing = false;
   private clicked = false;   // a press shorter than one step still fires once
   private lastInput = '';
+  private climb = 0;          // recoil still to settle, radians
+  /** A short word for the player, such as why R did nothing. */
+  notice: { text: string; tick: number } | null = null;
   private accumulator = 0;
 
   constructor(seed = 1, scenario: Scenario = {}) {
@@ -106,6 +109,7 @@ export class Game {
     this.selectedGroup = u.groupId;
     this.selectedUnit = u.id;
     this.look = this.viewOf(u);
+    this.climb = 0;
     this.firing = this.clicked = false;
     this.lastInput = '';
     this.deathNotice = null;
@@ -174,11 +178,15 @@ export class Game {
     }
     if (code === 'KeyF') { if (this.mode === 'first') this.leave(); else this.takeControl(); }
     else if (code === 'Tab') this.nextMember();
-    else if (code === 'KeyJ') this.answerAlert();
+    else if (code === 'KeyT') this.answerAlert();
     else if (code === 'Space' && this.mode === 'overseer') {
       const want = shift ? 'slow' : 'paused';
       this.speed = this.speed === want ? 'normal' : want;
-    } else if (code === 'KeyR' && this.mode === 'first') this.send({ type: 'reload' });
+    } else if (code === 'KeyR' && this.mode === 'first') {
+      const u = this.controlled;
+      if (u && u.mag >= WEAPONS[u.role].mag) this.notice = { text: 'Magazine full', tick: this.world.tick };
+      this.send({ type: 'reload' });
+    }
   }
 
   keyUp(code: string): void { this.keys.delete(code); }
@@ -221,12 +229,27 @@ export class Game {
     this.send({ type: 'input', input });
   }
 
+  /** Each round lifts the aim a little; it settles back once the firing stops. */
+  private kick(u: Unit | undefined): void {
+    const fired = u && this.world.events.some((e) => e.type === 'shot' && e.by === u.id && e.tick === this.world.tick);
+    const back = this.climb * 0.16;
+    this.climb -= back;
+    this.look.pitch -= back;
+    if (!fired) return;
+    const up = this.aiming ? 0.008 : 0.013;
+    this.climb += up;
+    this.look.pitch = Math.min(PITCH_LIMIT, this.look.pitch + up);
+    // sideways it wanders, and stays where it went
+    this.look.yaw += Math.sin(this.world.tick * 12.9898) * up * 0.3;
+  }
+
   /** One sim step. */
   tick(): void {
     if (!this.over) this.sendInput();
     this.clicked = false;
     const driven = this.controlled;
     step(this.world);
+    this.kick(driven);
     if (this.mode === 'first' && driven && !driven.alive) {
       // Killed while driving: the camera goes back up.
       this.mode = 'overseer';

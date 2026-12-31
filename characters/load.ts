@@ -3,6 +3,7 @@ import { Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, V
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { dress } from './materials.ts';
+import { shrinkTextures } from './shrink.ts';
 
 export interface PoseData {
   root: [number, number, number];
@@ -27,7 +28,10 @@ const cache = new Map<string, Promise<GLTF>>();
 const poseCache = new Map<string, Promise<Record<string, PoseData>>>();
 
 export async function loadCharacter(name: string): Promise<Character> {
-  if (!cache.has(name)) cache.set(name, loader.loadAsync(`./assets/characters/${name}.glb`));
+  if (!cache.has(name)) cache.set(name, loader.loadAsync(`./assets/characters/${name}.glb`).then((gltf) => {
+    shrinkTextures(gltf.scene, name === 'arms');
+    return gltf;
+  }));
   if (!poseCache.has(name)) {
     poseCache.set(name, fetch(`./assets/characters/${name}.poses.json`).then((r) => r.json() as Promise<Record<string, PoseData>>));
   }

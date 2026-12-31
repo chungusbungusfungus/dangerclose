@@ -3,7 +3,7 @@ import {
   BufferAttribute, BufferGeometry, Frustum, Group, Matrix4, MeshStandardMaterial, Object3D, SkinnedMesh, Sphere,
   Quaternion, Vector3, type PerspectiveCamera,
 } from 'three/webgpu';
-import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { simplify, simplifierReady } from '../buildings/simplify.ts';
 import { loadCharacter, type Character } from '../characters/load.ts';
 import { bake, fewerStrands } from '../characters/crowd.ts';
 import { flinch, frame, lunge, mix, recoil, sidestep, turn, type Frame } from '../characters/animate.ts';
@@ -66,7 +66,7 @@ function levelsOf(meshes: SkinnedMesh[], levels: { triangles: number }[]): Surfa
         if (/hair_strands/.test(name)) return fewerStrands(g, 2 + level * 3);
         const keep = Math.min(1, (triangles * quality.people) / total);
         const index = Uint32Array.from(g.index!.array);
-        const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, g.attributes.position.itemSize,
+        const out = simplify(index, g.attributes.position.array as Float32Array,
           Math.floor((index.length * keep) / 3) * 3, level === 2 ? 0.06 : level === 1 ? 0.02 : 0.006);
         const lighter = new BufferGeometry();
         for (const a in g.attributes) lighter.setAttribute(a, g.attributes[a]);
@@ -84,6 +84,8 @@ const floors = new Map<string, number>();
 async function actor(name: string, pose: string, kind: keyof typeof LEVELS, seed: number): Promise<Actor> {
   const character = await loadCharacter(name);
   character.setPose(pose);
+  // on low the dead throw no shadow: each one is drawn again for every shadow it casts
+  if (kind === 'zombie' && !quality.peopleShadows) character.group.traverse((o) => { o.castShadow = false; });
   if (!floors.has(name)) floors.set(name, bake(character).floor);
   const meshes: SkinnedMesh[] = [];
   character.group.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh); });
@@ -131,7 +133,7 @@ const UP = new Vector3(0, 1, 0), ACROSS = new Vector3(1, 0, 0);
 const CHEST = 1.25;
 
 export async function createActors(world: World) {
-  await MeshoptSimplifier.ready;
+  await simplifierReady;
   const clips = await loadClips();
   const group = new Group();
   const soldiers = new Map<number, Soldier>();
@@ -149,7 +151,7 @@ export async function createActors(world: World) {
       place(pose) { clone.position.set(...pose.rifle.position); clone.quaternion.set(...pose.rifle.quaternion); },
     };
     a.character.group.add(clone);
-    const flash = muzzleFlash(new Vector3(0, 0.01, 0.04), new Vector3(0, 0, 1), 0.32, 2 + (i % 3), 0);
+    const flash = muzzleFlash(new Vector3(0, 0.01, 0.04), new Vector3(0, 0, 1), 0.2, 2 + (i % 3), 0);
     flash.visible = false;
     rifle.muzzle.add(flash);
     group.add(a.root);
@@ -157,6 +159,8 @@ export async function createActors(world: World) {
   }
   const size = world.demo ? DEMO_POOL : world.zombies.length;
   for (let i = 0; i < size; i++) {
+    // let the page breathe, so loading does not freeze it
+    if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
     const model = ((i + 1) * 5) % ZOMBIES.length;
     const a = await actor(ZOMBIES[model], 'lurch', 'zombie', i + 1);
     a.root.visible = false;
@@ -179,7 +183,7 @@ export async function createActors(world: World) {
   const release = (a: Body) => {
     taken.delete(a.id!);
     a.id = null;
-    a.root.visible = false;
+    a.root.visible = a.root.matrixWorldAutoUpdate = false;
   };
 
   const frustum = new Frustum();
@@ -231,6 +235,7 @@ export async function createActors(world: World) {
     const far = camera.position.distanceTo(sphere.center);
     // shadows from just off screen still matter close by
     a.root.visible = far < 8 || frustum.intersectsSphere(sphere);
+    a.root.matrixWorldAutoUpdate = a.root.visible;
     setLevel(a, LEVELS[kind].findIndex((l) => far * (camera.fov / 70) < l.within));
   };
 
@@ -300,7 +305,7 @@ export async function createActors(world: World) {
     if (blow && blow.tick !== a.struck) { a.struck = blow.tick; a.blow = 0; }
     a.kick = Math.max(0, a.kick - dt * 8);
     a.blow = Math.min(1, a.blow + dt * 3);
-    a.flash.visible = u.alive && !!shot && w.tick - shot.tick <= 1;
+    a.flash.visible = u.alive && !!shot && w.tick - shot.tick <= 1 && !(u.driver === 'player' && a.aim > 0.5);
     const aiming = u.alive && (u.targetId !== null || u.driver === 'player' || (shot && w.tick - shot.tick < 30));
     a.aim += ((aiming ? 1 : 0) - a.aim) * Math.min(1, dt * 7);
     // a little under the floor standing, so bent knees in the stride do not leave the boots floating

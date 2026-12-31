@@ -34,7 +34,7 @@ const CSS = `
 const bar = (health: number) => `<span class="bar"><i class="${health < 40 ? 'low' : ''}" style="width:${health}%"></i></span>`;
 const ammo = (u: Unit) => (u.reloadTicks ? 'reloading' : `${u.mag} / ${u.reserve}`);
 
-const KEYS = 'WASD move &middot; Shift run &middot; mouse look &middot; left click fire &middot; right click aim &middot; R reload &middot; E strike &middot; V first or third person &middot; Tab next soldier &middot; F overhead &middot; P pause &middot; M sound off';
+const KEYS = 'WASD move &middot; Shift run &middot; mouse look &middot; left click fire &middot; right click aim &middot; R reload &middot; E strike &middot; V first or third person &middot; Tab next soldier &middot; F overhead &middot; P pause &middot; M sound off &middot; J frame rate';
 
 export function createHud(game: () => Game, restart: () => void, resume: () => void = () => {}) {
   const style = document.createElement('style');
@@ -81,7 +81,7 @@ export function createHud(game: () => Game, restart: () => void, resume: () => v
     if (act === 'unit') g.clickUnit(Number(arg));
     if (act === 'group') g.selectGroup(Number(arg));
     if (act === 'take') g.takeControl();
-    if (act === 'jump') g.keyDown('KeyJ'), g.keyUp('KeyJ');
+    if (act === 'jump') g.keyDown('KeyT'), g.keyUp('KeyT');
     if (act === 'restart') restart();
     if (act === 'play') resume();
     if (act === 'order' && menuAt) { g.order(arg as OrderKind, menuAt.x, menuAt.z); closeMenu(); }
@@ -135,14 +135,14 @@ export function createHud(game: () => Game, restart: () => void, resume: () => v
           ? (g.deathNotice && w.tick - g.deathNotice.tick < 150 ? `${g.deathNotice.name} is dead` : '')
           : g.speed === 'paused' ? 'PAUSED (Space)' : 'SLOW (Shift+Space)');
 
-      set(alert, g.alert ? `${w.groups.find((gr) => gr.id === g.alert!.groupId)!.name}: we are being overrun! <button data-act="jump">J &nbsp;jump there</button>` : '');
+      set(alert, g.alert ? `${w.groups.find((gr) => gr.id === g.alert!.groupId)!.name}: we are being overrun! <button data-act="jump">T &nbsp;jump there</button>` : '');
 
       set(health, first && u ? `<b>${u.name}</b>, ${u.role}, ${w.groups.find((gr) => gr.id === u.groupId)!.name}<br>Health ${u.health}${bar(u.health)}${u.role === 'medic' ? `Medical supplies ${u.supplies}: stand still beside the wounded` : ''}` : '');
-      set(ammoBox, first && u ? `${WEAPONS[u.role].name} &nbsp;<b>${u.mag}</b> / ${u.reserve}${u.reloadTicks ? '<br>Reloading' : u.mag === 0 ? '<br>R to reload' : ''}` : '');
+      set(ammoBox, first && u ? `${WEAPONS[u.role].name} &nbsp;<b>${u.mag}</b> / ${u.reserve}${u.reloadTicks ? '<br>Reloading' : u.mag === 0 ? '<br>R to reload' : ''}${g.notice && w.tick - g.notice.tick < 45 ? `<br>${g.notice.text}` : ''}` : '');
       set(hint, first
         ? `${locked ? '' : 'Click to grab the mouse, or drag / arrow keys to look.<br>'}${d ? 'Right click aim, R reload, E strike, V view, F overhead, P pause' : 'WASD move, Shift run, click fire, R reload, Tab next soldier, 1-2 other group, F leave'}`
         : d ? 'Click a soldier. Right click the ground to order the squad. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. ` numbers'
-        : 'Click a soldier or press 1-2. Right click the ground to order. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. J answer a call. ` numbers');
+        : 'Click a soldier or press 1-2. Right click the ground to order. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. T answer a call. ` numbers');
       show(cross, first);
 
       // Red edge when the soldier you are driving gets bitten.

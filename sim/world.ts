@@ -126,7 +126,7 @@ function runWaves(w: World, d: Waves): void {
   const runner = random(w) < Math.min(0.3, 0.04 * d.wave);
   w.zombies.push({
     id: d.nextId++, x: p.x, z: p.z, yaw: Math.atan2(p.x, p.z), health: 135, alive: true,
-    speed: runner ? 3 + random(w) * 1.2 : 0.9 + random(w) * 0.4,
+    speed: runner ? 2.5 + random(w) * 0.7 : 0.9 + random(w) * 0.4,
     wakeTick: w.tick, awake: true, attackCooldown: 0,
   });
 }
@@ -220,7 +220,8 @@ function drive(w: World, u: Unit): void {
   if (!i) return;
   const len = Math.hypot(i.moveX, i.moveZ);
   if (len > 0) {
-    const speed = i.aim ? 2 : i.run ? 5.2 : 3.4;
+    // a soldier in kit: a brisk walk, and a jog with Shift
+    const speed = i.aim ? 1.2 : i.run ? 3.6 : 1.9;
     walk(w, u, u.x + i.moveX / len, u.z + i.moveZ / len, speed, UNIT_RADIUS);
     u.x = Math.min(BOUNDS.maxX, Math.max(BOUNDS.minX, u.x));
     u.z = Math.min(BOUNDS.maxZ, Math.max(BOUNDS.minZ, u.z));

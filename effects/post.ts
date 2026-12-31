@@ -18,6 +18,8 @@ export interface PostOptions { ao?: boolean; bloom?: number; grain?: number; vig
 
 export function createPost(renderer: WebGPURenderer, scene: Scene, camera: PerspectiveCamera, opts: PostOptions = {}) {
   const night = scene.userData.time === 'night';
+  // low graphics: the scene straight to the screen, none of the passes below
+  if (!quality.post) return () => { camera.updateMatrixWorld(); renderer.render(scene, camera); };
   const pipeline = new RenderPipeline(renderer);
 
   // A film crew's fill: at night a faint cool light from just above the lens, so faces and whoever is coming

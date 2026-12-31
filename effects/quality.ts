@@ -6,9 +6,9 @@ export type Tier = 'low' | 'high' | 'ultra';
 // in metres, to get there), a factor on the people's detail levels, and the drawing resolution. 'ultra' is
 // the look pictures, so it keeps the buildings as built.
 const TIERS = {
-  low: { sackShare: 0.035, buildingShare: 0.25, buildingError: 0.035, people: 0.5, pixelRatio: 0.8, ao: false, contactShadows: false, reflections: false, shadowMap: 1024, volumetrics: false, grade: false, softParticles: false },
-  high: { sackShare: 0.08, buildingShare: 0.5, buildingError: 0.008, people: 1, pixelRatio: 1, ao: true, contactShadows: false, reflections: false, shadowMap: 2048, volumetrics: true, grade: true, softParticles: true },
-  ultra: { sackShare: 0.4, buildingShare: 1, buildingError: 0, people: 1, pixelRatio: 1, ao: true, contactShadows: true, reflections: true, shadowMap: 4096, volumetrics: true, grade: true, softParticles: true },
+  low: { sackShare: 0.035, buildingShare: 0.25, buildingError: 0.035, people: 0.5, pixelRatio: 0.85, ao: false, contactShadows: false, reflections: false, shadowMap: 1024, volumetrics: false, grade: false, softParticles: false, post: false, peopleShadows: false, texture: 512 },
+  high: { sackShare: 0.08, buildingShare: 0.5, buildingError: 0.008, people: 1, pixelRatio: 1, ao: true, contactShadows: false, reflections: false, shadowMap: 2048, volumetrics: true, grade: true, softParticles: true, post: true, peopleShadows: true, texture: 1024 },
+  ultra: { sackShare: 0.4, buildingShare: 1, buildingError: 0, people: 1, pixelRatio: 1, ao: true, contactShadows: true, reflections: true, shadowMap: 4096, volumetrics: true, grade: true, softParticles: true, post: true, peopleShadows: true, texture: 8192 },
 };
 
 export const quality = { ...TIERS.ultra };

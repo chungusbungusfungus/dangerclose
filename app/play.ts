@@ -10,17 +10,17 @@ import { createPerfDisplay } from '../ui/perf.ts';
 import { createSound } from '../audio/sound.ts';
 import { createPost } from '../effects/post.ts';
 import { quality, setQuality, type Tier } from '../effects/quality.ts';
-import { backendName } from './renderer.ts';
+import { backendName, gpuName } from './renderer.ts';
+import { simplifier } from '../buildings/simplify.ts';
 
 const SWITCH_SECONDS = 0.7;
 
-export async function startGame(renderer: WebGPURenderer) {
+export async function startGame(renderer: WebGPURenderer, tier: Tier = 'high') {
   const canvas = renderer.domElement;
   const params = new URLSearchParams(location.search);
   let seed = Number(params.get('seed')) || 1;
-  // ?time=night, ?quality=low (weaker laptops) or ultra; ?manual waits for frame() calls, for recording
+  // ?time=night; ?manual waits for frame() calls, for recording
   const time = params.get('time') === 'night' ? 'night' : 'day';
-  const tier = (['low', 'high', 'ultra'].includes(params.get('quality')!) ? params.get('quality') : 'high') as Tier;
   setQuality(tier);
   renderer.setPixelRatio(quality.pixelRatio);
   renderer.setSize(innerWidth, innerHeight);
@@ -57,7 +57,24 @@ export async function startGame(renderer: WebGPURenderer) {
     if (game.mode === 'first') lock(); else unlock();
   };
   const hud = createHud(() => game, () => restart(), () => { game.play(); if (game.mode === 'first') lock(); });
-  const perf = createPerfDisplay(renderer, backendName(renderer));
+  const gpu = gpuName(renderer);
+  let sharpness = quality.pixelRatio;   // lowered while frames are slow
+  let slow = 0, slowFor = 0, fastFor = 0;
+  const perf = createPerfDisplay(renderer, backendName(renderer), () => [
+    gpu, `graphics ${tier}, picture ${Math.round(sharpness * 100)}%, simplifier ${simplifier}`,
+  ]);
+  /** Trade sharpness for frame rate: fewer pixels while it runs under 45, back up when there is room. */
+  const keepUp = (dt: number) => {
+    slow += (dt - slow) * 0.05;
+    slowFor = slow > 1 / 45 ? slowFor + dt : 0;
+    fastFor = slow < 1 / 57 ? fastFor + dt : 0;
+    const want = slowFor > 2 ? Math.max(0.5, sharpness - 0.1) : fastFor > 8 ? Math.min(quality.pixelRatio, sharpness + 0.1) : sharpness;
+    if (want === sharpness) return;
+    sharpness = want;
+    slowFor = fastFor = 0;
+    renderer.setPixelRatio(sharpness);
+    renderer.setSize(innerWidth, innerHeight);
+  };
 
   let simMs = 0;
   let focusSeen = -1;
@@ -281,6 +298,7 @@ export async function startGame(renderer: WebGPURenderer) {
       const now = performance.now();
       const dt = Math.min(0.2, (now - last) / 1000);
       last = now;
+      if (!game.held) keepUp(dt);
       frame(dt);
     });
   }

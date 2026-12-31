@@ -37,7 +37,7 @@ describe('the fight', () => {
       for (let i = 0; i < 30 * 90 && g.mode === 'first' && g.alert?.groupId !== 2; i++) g.tick();
       if (g.mode !== 'first' || g.alert?.groupId !== 2) continue;
       found = true;
-      press(g, 'KeyJ');
+      press(g, 'KeyT');
       expect(g.controlled!.groupId).toBe(2);
       expect(g.alert).toBeNull();
     }

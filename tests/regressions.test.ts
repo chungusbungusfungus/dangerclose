@@ -42,7 +42,7 @@ describe('regressions', () => {
     press(g, 'KeyF');
     for (const u of g.members(2)) u.alive = false;
     g.alert = { groupId: 2, tick: 0 };
-    press(g, 'KeyJ');
+    press(g, 'KeyT');
     expect(g.selectedGroup).toBe(1);
     expect(g.controlled!.groupId).toBe(1);
   });
