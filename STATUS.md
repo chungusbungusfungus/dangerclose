@@ -2,7 +2,7 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** `UNREAL.md` Baton U0, in a chat running on the Omen. The browser game below is kept as reference.
+**Current baton:** `UNREAL.md` Baton U0, **blocked**: Unreal Engine and Visual Studio were not found on the Omen (2026-12-31). See `unreal/SETUP.md`. The browser game below is kept as reference.
 **Last finished:** 0, set up
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
@@ -42,7 +42,7 @@ Follow `UNREAL.md`. Nathan chose Unreal on 2026-12-31. `POLISH.md` is on hold.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- Look gate: looks good enough? switching fun? stay with Three.js?
+- OK to install Unreal Engine 5.9 and Visual Studio 2026 (Epic account and both licences are his to accept).
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

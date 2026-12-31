@@ -1,0 +1,23 @@
+# Unreal build output and local state
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/*/Cooked/
+Build/*/FileOpenOrder/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# Visual Studio and IDE files (regenerated from the project)
+.vs/
+*.sln
+*.slnx
+*.VC.db
+*.suo
+
+# Written by the editor for local AI tools
+.mcp.json
+
+# Downloaded packs stay out of the repo (LFS allowance is limited)
+Content/Fab/
+Content/Marketplace/
