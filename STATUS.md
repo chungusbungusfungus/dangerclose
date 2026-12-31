@@ -2,7 +2,7 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** 1, two proofs (not finished, look gate not passed)
+**Current baton:** the polish relay in `POLISH.md`, Baton 0 (look gate not passed)
 **Last finished:** 0, set up
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
@@ -21,9 +21,8 @@ sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie
 J (or backquote) for the frame rate, radio calls moved to T.
 
 ## Next
-1. Nathan plays it on the Omen: `play.bat`, Chrome or Edge set to High performance graphics. Frame rate (J),
-   reload, sounds, recoil, the walk, whether it still chops.
-2. Then the old list (look shots, look gate).
+Follow `POLISH.md` from Baton 0. Nathan played on the Omen: heavy frame drops and more complaints, listed there.
+First-round fixes for drops and sound depth are pushed but not tried by him; `npm run bench` measures his PC.
 
 ## Broken or unproven
 - No frame rate measured (no GPU here); only headless WebGL2. Fast graphics draws about 1,200 calls and 5M
