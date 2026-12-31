@@ -38,7 +38,7 @@ function grain(perMetre: number): Node<'float'> {
 
 /** Street dust that settles on whatever is near the ground (positions are the rest pose, feet at 0). */
 const dust = () => float(1).sub(smoothstep(0.03, 0.5, positionGeometry.y))
-  .mul(mx_noise_float(positionGeometry.mul(23)).mul(0.5).add(0.6)).clamp(0, 0.75);
+  .mul(mx_noise_float(positionGeometry.mul(23)).mul(0.5).add(0.6)).clamp(0, 0.45);
 
 /** How thin the flesh is at each vertex of a body: ears and the end of the nose glow when lit from behind. */
 function addThinness(mesh: SkinnedMesh) {
@@ -72,10 +72,10 @@ function skin(src: MeshStandardMaterial, dead: boolean) {
   const albedo = dead ? picture : mix(vec3(picture.dot(vec3(0.2126, 0.7152, 0.0722))), picture, 0.82);
   // blood under the surface: red light bleeds past the edge of the shadow and through thin flesh.
   // The dead have little left to bleed, and it has gone dark.
-  const blood = dead ? vec3(0.45, 0.3, 0.24) : vec3(1.0, 0.32, 0.17);
+  const blood = dead ? vec3(0.45, 0.3, 0.24) : vec3(0.85, 0.36, 0.22);
   m.thicknessColorNode = albedo.mul(blood);
   m.thicknessAmbientNode = float(dead ? 0.006 : 0.012);
-  m.thicknessScaleNode = attribute('thin', 'float').mul(dead ? 0.1 : 0.3);
+  m.thicknessScaleNode = attribute('thin', 'float').mul(dead ? 0.07 : 0.13);
   m.thicknessAttenuationNode = float(1);
   m.thicknessPowerNode = float(2.5);
   m.thicknessDistortionNode = float(0.35);
@@ -91,15 +91,16 @@ function skin(src: MeshStandardMaterial, dead: boolean) {
   return m;
 }
 
-interface Cloth { fuzz: number; rough: number; weave: number; fuzzRough?: number; dusty?: boolean }
+/** `dusty` is how much street dust settles on it, 0 to 1. */
+interface Cloth { fuzz: number; rough: number; weave: number; fuzzRough?: number; dusty: number }
 
 function cloth(src: MeshStandardMaterial, o: Cloth) {
   const m = new MeshPhysicalNodeMaterial();
   take(m, src);
   const base = materialColor.rgb as unknown as Node<'vec3'>;
   const woven = base.mul(grain(420).mul(o.weave).add(grain(1100).mul(o.weave)).add(1));
-  const d = o.dusty ? dust() : float(0);
-  const albedo = mix(woven, vec3(0.2, 0.16, 0.115), d);
+  const d = dust().mul(o.dusty);
+  const albedo = mix(woven, vec3(0.105, 0.084, 0.06), d);
   m.colorNode = vec4(albedo, alphaOf(src));
   m.roughnessNode = mix(materialRoughness.mul(o.rough).add(grain(300).mul(0.08)).clamp(0.3, 1), float(1), d);
   // loose fibres catch light edge-on, in the cloth's own colour
@@ -107,6 +108,15 @@ function cloth(src: MeshStandardMaterial, o: Cloth) {
   m.sheenRoughnessNode = float(o.fuzzRough ?? 0.6);
   m.specularIntensity = 0.55;
   m.emissiveNode = readable(albedo, 0.2, 0.3);
+  return m;
+}
+
+/** Footwear: creased, scuffed leather that still takes a shine, with less dust than the legs above it. */
+function leather(src: MeshStandardMaterial) {
+  const m = cloth(src, { fuzz: 0.02, rough: 0.68, weave: 0.1, dusty: 0.4 });
+  const scuff = mx_noise_float(positionGeometry.mul(55)).mul(0.3).add(mx_noise_float(positionGeometry.mul(190)).mul(0.2));
+  m.colorNode = (m.colorNode as unknown as Node<'vec4'>).mul(vec4(vec3(scuff.add(0.92)), 1));
+  m.roughnessNode = materialRoughness.mul(0.68).add(scuff.mul(0.35)).clamp(0.35, 0.95);
   return m;
 }
 
@@ -131,6 +141,9 @@ function eyeball(src: MeshStandardMaterial, dead: boolean) {
   m.roughness = 0.25;
   m.clearcoat = dead ? 0.35 : 1;
   m.clearcoatRoughness = dead ? 0.3 : 0.06;
+  // under a helmet brim the eye does not see the whole sky; at full strength it turns a brown iris pale blue
+  m.specularIntensity = 0.25;
+  if (!dead) m.clearcoat = 0.2;
   // the living also carry their pin of light here, for heads built without a separate cornea
   m.emissiveNode = dead ? readable(albedo, 0.1, 0) : readable(albedo, 0.12, 0).add(catchlight(500, 0.7, 0.25));
   return m;
@@ -165,6 +178,7 @@ function cornea(src: MeshStandardMaterial, dead: boolean) {
   m.fog = false; // added light must not pick up the haze colour
   m.roughness = dead ? 0.22 : 0.035;
   m.ior = 1.376;
+  m.specularIntensity = 0.1;
   // a pin of light in each eye, from wherever the fill is, so a face looks alive even in shadow
   m.emissiveNode = dead ? catchlight(60, 0.06, 0.03) : catchlight(500, 0.7, 0.25);
   return m;
@@ -194,10 +208,10 @@ export function dress(mesh: SkinnedMesh) {
     else if (/_eye$/.test(name)) m = eyeball(src, dead);
     else if (/cornea/.test(name)) m = cornea(src, dead);
     else if (/hair/.test(name)) m = hair(src);
-    else if (/uniform|clothes/.test(name)) m = cloth(src, { fuzz: 0.35, rough: 1.05, weave: 0.09, dusty: true });
-    else if (/cordura|webbing|pouch|helmet_cover/.test(name)) m = cloth(src, { fuzz: 0.18, rough: 0.82, weave: 0.14, fuzzRough: 0.45, dusty: true });
-    else if (/glove|gear_pad/.test(name)) m = cloth(src, { fuzz: 0.1, rough: 0.8, weave: 0.1, dusty: true });
-    else if (/boots|shoes/.test(name)) m = cloth(src, { fuzz: 0.05, rough: 0.75, weave: 0.08, dusty: true });
+    else if (/uniform|clothes/.test(name)) m = cloth(src, { fuzz: 0.18, rough: 1.05, weave: 0.09, dusty: 1 });
+    else if (/cordura|webbing|pouch|helmet_cover/.test(name)) m = cloth(src, { fuzz: 0.12, rough: 0.82, weave: 0.14, fuzzRough: 0.45, dusty: 1 });
+    else if (/glove|gear_pad/.test(name)) m = cloth(src, { fuzz: 0.08, rough: 0.8, weave: 0.1, dusty: 0.6 });
+    else if (/boots|shoes/.test(name)) m = leather(src);
     else if (/gear_metal/.test(name)) m = hard(src, [0.16, 0.15, 0.13], 0.36);
     else if (/gear_polymer/.test(name)) m = hard(src, [0.033, 0.034, 0.03], 0.46);
     else {

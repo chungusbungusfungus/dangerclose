@@ -22,7 +22,7 @@ from mathutils import Vector
 
 SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 # which characters: CHARS="soldier" (or the names after the paths); any name starting 'zombie' goes to zombie.py
-WHICH = os.environ.get('CHARS', '').split() or sys.argv[3:] or ['soldier', 'soldier_b', 'arms', 'zombie', 'zombie_b', 'zombie_c', 'zombie_d']
+WHICH = os.environ.get('CHARS', '').split() or sys.argv[3:] or ['soldier', 'soldier_b', 'arms', 'zombie', 'zombie_b', 'zombie_c', 'zombie_d', 'zombie_e', 'zombie_f', 'zombie_g', 'zombie_h']
 TMP = Path(tempfile.mkdtemp(prefix='art-'))
 (OUT / 'characters').mkdir(parents=True, exist_ok=True)
 PKG = mh.Package(SRC, os.environ.get('MH_PACKS'))

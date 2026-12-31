@@ -120,7 +120,7 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Persp
   if (quality.grade) {
     const c = graded.clamp(0, 1);
     // a gentle S curve; cool shadows and warm highlights at night, all but neutral by day so skin stays skin
-    const curved = mix(c, c.mul(c).mul(vec3(3).sub(c.mul(2))), night ? 0.28 : 0.2);
+    const curved = mix(c, c.mul(c).mul(vec3(3).sub(c.mul(2))), night ? 0.28 : 0.09);
     const luma = curved.dot(vec3(0.2126, 0.7152, 0.0722));
     const tone = night
       ? mix(vec3(0.94, 1.0, 1.08), vec3(1.06, 1.01, 0.92), smoothstep(0.04, 0.7, luma))

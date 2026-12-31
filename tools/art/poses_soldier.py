@@ -3,7 +3,7 @@
 The hands are fitted to the rifle's surface point by point (pose.HandFit), so this needs
 the character's exported GLB, which the build writes just before calling `write_poses`.
 """
-import json
+import copy, json
 import numpy as np
 from pose import Pose, Body, HandFit, INDEX_SAFE, INDEX_FIRE, arm, legs, rifle_sdf, rz, rx, ry, quat, C, B
 
@@ -57,6 +57,52 @@ def report_clip(p, body, place, label):
             print(f'  {label}: {what} inside the rifle: {(d < -0.005).sum()} points (deepest {min(d.min(), 0) * 1000:.0f} mm)')
 
 
+def settle_ready(p, body, grip, st, dz):
+    """Nudge the low-ready until neither wrist is cranked over and nothing sinks into the rifle.
+
+    Starts from the soldier's own style and stays close to it: rifle angle and place, and where
+    the two elbows like to sit, are searched one at a time with shrinking steps.
+    """
+    r = st['ready']
+    #          yaw, pitch, roll, origin xyz, left elbow xyz, right elbow xyz
+    start = np.array([r['yaw'], r['pitch'], r['roll'], *r['origin'], 0.7, -0.45, -0.6, -0.8, 0.55, -0.35], float)
+    step = np.array([8, 8, 8, 0.03, 0.025, 0.025, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3])
+    free = np.array([14, 14, 16, 0.04, 0.04, 0.04, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])   # how far from the style is "a little"
+    shirt = body.pick(lambda n: 'uniform' in n)
+
+    def trial(x):
+        q = copy.deepcopy(p)
+        place = rifle_placement(x[3:6] + (0, 0, dz), yaw=x[0], pitch=x[1], roll=x[2])
+        o, R = clear_of_kit(q, body, place)
+        kit = kit_points(q, body)
+        cost = (((x - start) / free) ** 2).sum() * 0.5
+        for S, g, prefer in (('Right', grip['safe'], x[9:12]), ('Left', grip['left'], x[6:9])):
+            want = o + R @ g['wrist']
+            bend = arm(q, S, want, R @ g['R'], prefer, kit)
+            q.fingers(S, g['curls'], g['thumb'])
+            _, H = q.solve()
+            cost += (max(bend - 25, 0) / 8) ** 2
+            cost += (np.linalg.norm(want - H[B + S + 'Hand']) * 1000 / 4) ** 2
+        for pts in (kit_points(q, body), body.deform(*q.solve(), *shirt)):
+            if len(pts):
+                d = rifle_sdf((pts - o) @ R)
+                cost += (max(-d.min() * 1000 - 5, 0) / 2.5) ** 2 + (d < -0.005).sum() * 0.05
+        return cost, q, (o, R)
+
+    x, best = start.copy(), trial(start)
+    for shrink in (1.0, 1.0, 0.5, 0.25):
+        for i in range(len(x)):
+            for sign in (1, -1):
+                y = x.copy()
+                y[i] += sign * step[i] * shrink
+                got = trial(y)
+                if got[0] < best[0] - 0.05:
+                    x, best = y, got
+                    break
+    print(f'  ready settled: cost {best[0]:.1f}, moved {np.round(x - start, 3).tolist()}')
+    return x, best[1], best[2]
+
+
 # How each soldier stands. Two people never hold themselves the same way.
 STYLE = {
     'soldier': dict(tilt=1.0, ready=dict(yaw=52, pitch=36, roll=-10, origin=(-0.095, -0.265, 1.165)), lean=13, crouch=0.085,
@@ -95,10 +141,9 @@ def soldier(out, keep, body, eye):
     p.turn('LeftShoulder', (0, 0, 1), -5)
     legs(p, shoes, 0.028, shift=(-0.028 * s, 0.01),
          Left=(0.055, -0.13, 0, 16, 0.22, 0, 0), Right=(-0.025, 0.04, 0, -22, 0.28, 0, 0))
-    r = st['ready']
-    place = rifle_placement(np.array(r['origin']) + (0, 0, dz), yaw=r['yaw'], pitch=r['pitch'], roll=r['roll'])
-    place = clear_of_kit(p, body, place)
-    hold(p, place, grip, 'safe', (-0.8, 0.55, -0.35), (0.7, -0.45, -0.6), kit_points(p, body), 'ready')
+    x, q, place = settle_ready(p, body, grip, st, dz)
+    # the same arms again from the standing pose, to report what was settled on
+    hold(p, place, grip, 'safe', x[9:12], x[6:9], kit_points(p, body), 'ready')
     report_clip(p, body, place, 'ready')
     keep('ready', p, place)
 
@@ -147,7 +192,7 @@ def arms(out, keep, body, eye):
         p.turn('LeftShoulder', (0, 1, 0), 8)
         p.turn('RightShoulder', (0, 0, 1), -4)
         place = rifle_placement(eye + np.array(off), yaw=yaw, pitch=pitch)
-        hold(p, place, grip, trigger, (-1.0, 0.3, -0.45), (0.75, 0.0, -0.85), None, label)
+        hold(p, place, grip, trigger, (-1.0, 0.3, -0.45), (1.0, 0.15, -0.5), None, label)
         keep(label, p, place)
     for v in out.values():
         v['eye'] = [round(float(x), 4) for x in C @ eye]

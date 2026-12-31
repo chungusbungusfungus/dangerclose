@@ -1,5 +1,5 @@
 // Look check 2 (first-person rifle, idle and firing) and look check 5 (the view of mockup 5).
-import { Group, Mesh, MeshStandardMaterial, PerspectiveCamera, PointLight, Scene, Vector3 } from 'three/webgpu';
+import { Group, PerspectiveCamera, PointLight, Scene, Vector3 } from 'three/webgpu';
 import { createLighting, type TimeOfDay } from '../../effects/lighting.ts';
 import { createPost } from '../../effects/post.ts';
 import { streetLights } from '../../effects/streetlights.ts';
@@ -100,27 +100,18 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
         scene.add(tracer(muzzle.clone().addScaledVector(forward, 2.5), muzzle.clone().addScaledVector(forward, 7)));
       }
 
-      // the dead coming up the street: four townspeople, ordered so no two neighbours match
+      // the dead coming up the street: eight different townspeople, one of each
       const rnd = random(5);
       const horde: [number, number, string][] = [
         [-0.9, 1.6, 'lurch'], [1.9, -2.4, 'reach'], [-3.1, -5.2, 'reach'], [0.3, -8.5, 'lurch'],
         [3.4, -11.5, 'lurch'], [-1.7, -14.5, 'reach'], [1.2, -18, 'reach'], [-3.8, -21, 'lurch'],
       ];
-      const tints = [0xffffff, 0xb9c4d6, 0xd8ccb0, 0xc8b0b0, 0xaab8a4];
       for (const [i, [x, z, pose]] of horde.entries()) {
-        const zed = await loadCharacter((['zombie', 'zombie_c', 'zombie_b', 'zombie_d'] as const)[i % 4]);
+        const zed = await loadCharacter((['zombie', 'zombie_c', 'zombie_b', 'zombie_e', 'zombie_d', 'zombie_g', 'zombie_f', 'zombie_h'] as const)[i]);
         zed.setPose(pose);
         zed.group.position.set(x, 0, z);
         zed.group.rotation.y = (rnd() - 0.5) * 0.7;
         zed.group.scale.setScalar(0.93 + rnd() * 0.12);
-        zed.group.traverse((o) => {
-          const m = o as Mesh;
-          if (m.isMesh && /clothes/.test((m.material as MeshStandardMaterial).name)) {
-            const mat = (m.material as MeshStandardMaterial).clone();
-            mat.color.set(tints[i % tints.length]);
-            m.material = mat;
-          }
-        });
         scene.add(zed.group);
       }
 

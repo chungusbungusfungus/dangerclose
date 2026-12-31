@@ -16,8 +16,8 @@ def colour(p):
     # soft two-tone ground, so the gaps between blotches are never one flat colour
     wash = tex.smooth(0.35, 0.65, tex.fbm(p, 11, 3, 2))
     out = tex.mix(out, np.array([0.37, 0.37, 0.285]), wash)
-    warp = np.stack([tex.fbm(p, 26, 3, s) - 0.5 for s in (5, 6, 7)], -1) * 0.052
-    q = (p + warp) * np.array([1.0, 1.0, 1.55])
+    warp = np.stack([tex.fbm(p, 26, 3, s) - 0.5 for s in (5, 6, 7)], -1) * 0.026
+    q = (p + warp) * np.array([1.0, 1.0, 1.25])
     for c, scale, th, seed in TONES:
         m = tex.smooth(th - 0.010, th + 0.010, tex.fbm(q, scale, 3, seed))
         out = tex.mix(out, c, m)

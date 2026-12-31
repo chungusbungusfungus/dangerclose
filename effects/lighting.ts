@@ -22,7 +22,7 @@ export interface LightingOptions {
 const SKY = {
   day: {
     sky: 'kloofendal_48d_partly_cloudy_puresky_2k', street: 'german_town_street_1k', sunU: 0.595, sunV: 0.233, cap: 14,
-    envI: 0.95, skyI: 0.8, exposure: 0.95, sun: 0xfff0da, sunI: 4.2, fill: 0.45, skyFill: 0xd9d8d6, bounce: 0xa98d6c,
+    envI: 1.3, skyI: 0.8, exposure: 1.1, sun: 0xfff2e2, sunI: 3.9, fill: 1.0, skyFill: 0xd4dae2, bounce: 0x968a7c,
     fog: 0xa9b4bd, fogDensity: 0.0032,
     // Open shade is lit by blue sky alone; a camera white-balances that away, so the light (not the
     // sky you see) is pulled most of the way to neutral, and sunlit walls throw warm light back.

@@ -30,7 +30,7 @@ export function soldierShot(id: string, title: string, time: TimeOfDay, pose = '
       scene.add(soldier.group);
       scene.add(await sandbagWall(new Vector3(-4.6, 0, 3.6), new Vector3(1.4, 0, 3.4), 7, 12));
       // a soft bounce from the camera side, as off the pavement and the shopfront behind it
-      const bounce = new PointLight(time === 'day' ? 0xffe6cc : 0x93a8da, time === 'day' ? 1.4 : 1.6, 5, 2);
+      const bounce = new PointLight(time === 'day' ? 0xfff0e0 : 0x93a8da, time === 'day' ? 2.4 : 1.6, 5, 2);
       bounce.position.copy(spot).add(new Vector3(-0.5, 1.5, 1.3));
       scene.add(bounce);
       // camera 1.5 m from the face

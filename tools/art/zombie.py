@@ -449,7 +449,7 @@ def head_parts(c, person, eye_src, k):
             if k.get('grey'):  # the pack's hair is near black: lift it before tinting
                 a[..., :3] = 0.22 + a[..., :3] * 1.6
             a[..., :3] *= np.asarray(tint, np.float32)
-            a[..., 3] *= tex.smooth(0.27, 0.42, tex.tile_fbm(a.shape[0], 11, 4, 230))
+            a[..., 3] *= tex.smooth(0.17, 0.30, tex.tile_fbm(a.shape[0], 11, 4, 230))
             out = c.TMP / f'{out_name}.png'
             tex.save(out, a)
             return out
