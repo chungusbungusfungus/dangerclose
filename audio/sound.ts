@@ -11,6 +11,7 @@ export function createSound(ctx: BaseAudioContext) {
   const out = ctx.createDynamicsCompressor();
   const master = ctx.createGain();
   master.gain.value = 0.9;
+  ctx.listener.positionX?.setValueAtTime(0, 0);
   out.connect(master).connect(ctx.destination);
 
   const noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -18,19 +19,58 @@ export function createSound(ctx: BaseAudioContext) {
   for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
 
   let voices = 0;
-  /** Somewhere to plug a sound in: quieter and duller with distance, panned by bearing. */
+
+  // the street itself: walls on both sides throw everything back, later and duller
+  const echo = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.8), ctx.sampleRate);
+  for (let side = 0; side < 2; side++) {
+    const tail = echo.getChannelData(side);
+    let smooth = 0;
+    for (let i = 0; i < tail.length; i++) {
+      const t = i / ctx.sampleRate;
+      smooth += (Math.random() * 2 - 1 - smooth) * 0.25;
+      tail[i] = t < 0.02 ? 0 : smooth * Math.exp(-t / 0.35);
+    }
+    // the first slaps off the nearest fronts
+    for (const [at, loud] of [[0.031, 0.5], [0.057, 0.35], [0.094, 0.3], [0.16, 0.2]]) tail[Math.floor((at + side * 0.007) * ctx.sampleRate)] += loud;
+  }
+  const street = ctx.createConvolver();
+  street.buffer = echo;
+  street.connect(out);
+
+  /**
+   * Somewhere to plug a sound in. Further off it is quieter, duller and more echo than voice, and it comes
+   * from its own side (HRTF, so headphones tell front from back).
+   */
   const place = (ear: Ear, x: number, z: number) => {
     const dx = x - ear.x, dz = z - ear.z, d = Math.hypot(dx, dz);
-    const gain = ctx.createGain();
-    gain.gain.value = 1 / (1 + d / 9);
-    const dull = ctx.createBiquadFilter();
-    dull.type = 'lowpass';
-    dull.frequency.value = 18000 / (1 + d / 10);
-    const pan = ctx.createStereoPanner();
+    const input = ctx.createGain();
+    // one's own sounds are simply there
+    if (d < 0.5) {
+      input.connect(out);
+      const back = ctx.createGain();
+      back.gain.value = 0.12;
+      input.connect(back).connect(street);
+      return input;
+    }
     const right = dx * Math.cos(ear.yaw) - dz * Math.sin(ear.yaw);
-    pan.pan.value = d < 0.5 ? 0 : (right / d) * Math.min(1, d / 4) * 0.85;
-    gain.connect(dull).connect(pan).connect(out);
-    return gain;
+    const ahead = -(dx * Math.sin(ear.yaw) + dz * Math.cos(ear.yaw));
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass';
+    // the air takes the top off, and so does your own head from behind
+    air.frequency.value = (16000 / (1 + (d / 6) ** 1.5)) * (ahead < 0 ? 0.6 : 1) + 250;
+    const direct = ctx.createGain();
+    direct.gain.value = Math.min(1, (3 / (2 + d)) ** 1.4);
+    const pan = ctx.createPanner();
+    pan.panningModel = 'HRTF';
+    pan.rolloffFactor = 0;
+    pan.positionX.value = right / d;
+    pan.positionZ.value = -ahead / d;
+    input.connect(air).connect(direct).connect(pan).connect(out);
+    // the echo falls away far more slowly than the sound itself
+    const wet = ctx.createGain();
+    wet.gain.value = 1.1 / (4 + d);
+    air.connect(wet).connect(street);
+    return input;
   };
 
   const env = (into: AudioNode, at: number, peak: number, attack: number, length: number) => {
@@ -116,13 +156,14 @@ export function createSound(ctx: BaseAudioContext) {
   gustDepth.gain.value = 170;
   gust.connect(gustDepth).connect(low.frequency);
   const windGain = ctx.createGain();
-  windGain.gain.value = 0.11;
+  windGain.gain.value = 0.07;
   wind.connect(low).connect(windGain).connect(out);
   wind.start();
   gust.start();
 
   let seen = new WeakSet<SimEvent>();
   let nextGroan = 1.5;
+  let groaning = 0;
   let reloading = 0, health = 100, walked = 0, who = -1;
   let last: { x: number; z: number } | null = null;
 
@@ -159,14 +200,14 @@ export function createSound(ctx: BaseAudioContext) {
           const at = z ?? world.units.find((m) => m.id === e.id);
           if (!at || voices >= MAX_VOICES) continue;
           const into = place(ear, at.x, at.z);
-          sample(into, 'growl', 0.8, z ? 0.85 : 1.15);
+          sample(into, 'growl', 0.6, z ? 0.85 : 1.15);
           // the body meeting the road
           burst(into, 'lowpass', 500, 90, 0.8, 0.18, 0.45 + Math.random() * 0.2);
         } else if (e.type === 'bite') {
           const u = world.units.find((m) => m.id === e.id);
           if (u && voices < MAX_VOICES) {
             const into = place(ear, u.x, u.z);
-            sample(into, 'growl', 1, 1);
+            sample(into, 'growl', 0.7, 1);
             burst(into, 'bandpass', 1100, 300, 0.9, 0.16);
           }
         }
@@ -176,10 +217,14 @@ export function createSound(ctx: BaseAudioContext) {
       nextGroan -= dt;
       if (nextGroan <= 0) {
         const near = world.zombies.filter((z) => z.alive && Math.hypot(z.x - ear.x, z.z - ear.z) < 30);
-        nextGroan = near.length ? 0.7 + (Math.random() * 3.5) / Math.sqrt(near.length) : 0.5;
+        nextGroan = near.length ? 1.1 + (Math.random() * 3.5) / Math.sqrt(near.length) : 0.5;
         const z = near[Math.floor(Math.random() * near.length)];
         // each throat has its own pitch
-        if (z && voices < MAX_VOICES) sample(place(ear, z.x, z.z), 'moan', 1.3, 0.82 + (z.id % 7) * 0.045, 0.06);
+        if (z && voices < MAX_VOICES && groaning < 3) {
+          groaning++;
+          setTimeout(() => groaning--, 1800);
+          sample(place(ear, z.x, z.z), 'moan', 0.9, 0.82 + (z.id % 7) * 0.045, 0.06);
+        }
       }
 
       const own = place.bind(null, ear, ear.x, ear.z);

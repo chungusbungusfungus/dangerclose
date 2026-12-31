@@ -50,11 +50,11 @@ export function createPost(renderer: WebGPURenderer, scene: Scene, camera: Persp
     let context: ReturnType<typeof builtinAOContext> | undefined;
     if (wantAO) {
       const aoPass = ao(pre.getTextureNode('depth'), pre.getTextureNode(), camera);
-      aoPass.resolutionScale = 1;
+      aoPass.resolutionScale = 0.5;
       aoPass.radius.value = 0.34;
       aoPass.thickness.value = 0.6;
       aoPass.scale.value = 1.25;
-      aoPass.samples.value = 32;
+      aoPass.samples.value = 16;
       context = builtinAOContext(aoPass.getTextureNode().sample(screenUV).r);
     }
     if (quality.contactShadows && sun) {

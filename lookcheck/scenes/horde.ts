@@ -138,7 +138,7 @@ export async function horde(eye: Vector3, count = 52): Promise<Group> {
     contacts.push({ x, z, width: 0.95, length: 1.9, yaw, strength: 0.75 });
     if (i % 3 !== 2) {
       const toHead = new Vector3(0, 1.45, 0).applyMatrix4(lay).sub(middle);
-      group.add(bloodPool(new Vector3(x + toHead.x, 0.006, z + toHead.z), 0.42 + rnd() * 0.25, i));
+      group.add(bloodPool(new Vector3(x + toHead.x, 0.006, z + toHead.z), 0.42 + rnd() * 0.25));
     }
   }
   group.add(contactShadows(contacts));

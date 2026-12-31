@@ -53,6 +53,8 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
   const grip = new Vector3(0.12, -0.22, -0.28), turned = new Vector3(), elbow = new Vector3(), shoulder = new Vector3();
   let last: { x: number; z: number } | null = null;
   return {
+    /** On show for the first compile. */
+    warm(on: boolean) { root.visible = flash.visible = on; },
     /** Where the gun ends, in the world. */
     muzzle(into: Vector3) {
       return rifle.muzzle.getWorldPosition(into);

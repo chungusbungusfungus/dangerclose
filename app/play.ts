@@ -34,6 +34,20 @@ export async function startGame(renderer: WebGPURenderer, tier: Tier = 'high') {
   view.scene.add(camera);
   const render = createPost(renderer, view.scene, camera);
 
+  // Draw everything once now, behind the loading screen. Left to the fight, each new body and effect stalls
+  // a frame while its shader compiles and its textures go to the graphics chip.
+  camera.position.set(0, 6, 12);
+  camera.lookAt(0, 0.5, -3);
+  camera.updateMatrixWorld();
+  for (const level of [0, 1, 2]) {
+    view.warm(level);
+    viewModel.warm(true);
+    render();
+    await new Promise((r) => setTimeout(r, 30));
+  }
+  view.warm(null);
+  viewModel.warm(false);
+
   // Browsers only let sound start after a key or a click. M mutes.
   let audio: AudioContext | null = null;
   let sound: ReturnType<typeof createSound> | null = null;
@@ -59,19 +73,19 @@ export async function startGame(renderer: WebGPURenderer, tier: Tier = 'high') {
   const hud = createHud(() => game, () => restart(), () => { game.play(); if (game.mode === 'first') lock(); });
   const gpu = gpuName(renderer);
   let sharpness = quality.pixelRatio;   // lowered while frames are slow
-  let slow = 0, slowFor = 0, fastFor = 0;
+  let slow = 0, slowFor = 0;
   const perf = createPerfDisplay(renderer, backendName(renderer), () => [
     gpu, `graphics ${tier}, picture ${Math.round(sharpness * 100)}%, simplifier ${simplifier}`,
   ]);
-  /** Trade sharpness for frame rate: fewer pixels while it runs under 45, back up when there is room. */
+  /** Trade sharpness for frame rate: fewer pixels while it runs under 45. It never goes back up, because
+   *  every change rebuilds the screen buffers and stalls a frame. */
   const keepUp = (dt: number) => {
     slow += (dt - slow) * 0.05;
     slowFor = slow > 1 / 45 ? slowFor + dt : 0;
-    fastFor = slow < 1 / 57 ? fastFor + dt : 0;
-    const want = slowFor > 2 ? Math.max(0.5, sharpness - 0.1) : fastFor > 8 ? Math.min(quality.pixelRatio, sharpness + 0.1) : sharpness;
+    const want = slowFor > 4 ? Math.max(0.6, sharpness - 0.1) : sharpness;
     if (want === sharpness) return;
     sharpness = want;
-    slowFor = fastFor = 0;
+    slowFor = 0;
     renderer.setPixelRatio(sharpness);
     renderer.setSize(innerWidth, innerHeight);
   };
@@ -292,6 +306,8 @@ export async function startGame(renderer: WebGPURenderer, tier: Tier = 'high') {
     render();
     perf.frame({ simMs, zombies: game.world.zombies.filter((z) => z.alive).length });
   };
+  // and one real frame from the soldier's eyes, still behind the loading screen
+  frame(0);
   if (!params.has('manual')) {
     let last = performance.now();
     renderer.setAnimationLoop(() => {
@@ -304,5 +320,5 @@ export async function startGame(renderer: WebGPURenderer, tier: Tier = 'high') {
   }
 
   // Read by the browser checks.
-  return { get game() { return game; }, project, camera, frame, get switching() { return switching; } };
+  return { get game() { return game; }, info: () => ({ ...renderer.info.memory }), project, camera, frame, get switching() { return switching; } };
 }

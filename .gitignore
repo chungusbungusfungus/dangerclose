@@ -5,3 +5,5 @@ dist/
 # Raw downloads and Mixamo sources never go in the repo
 assets-raw/
 __pycache__/
+bench.json
+bench-*.png

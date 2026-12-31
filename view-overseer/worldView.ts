@@ -91,8 +91,19 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
   };
   sync();
 
+  /** Show one of everything that only appears in a fight, for the first compile; null hides it again. */
+  const warm = (level: number | null) => {
+    actors.warm(level);
+    const on = level !== null;
+    for (const m of tracers) { m.visible = on; m.position.set(0, 1, 0); }
+    for (const p of [...blood, ...dust]) { p.g.visible = on; p.g.position.set(0, 1, 0); }
+    pools.clear();
+    if (on) pools.add(bloodPool(new Vector3(0, 0.006, 2), 0.5));
+  };
+
   return {
     scene,
+    warm,
     lighting,
     cutaway: level.cutaway,
     /** Smoothed position of a soldier, which the first-person camera rides on. */
@@ -126,7 +137,7 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
       for (const z of world.zombies) {
         if (z.alive || bled.has(z.id)) continue;
         bled.add(z.id);
-        pools.add(bloodPool(new Vector3(z.x, 0.006, z.z), 0.4 + (z.id % 5) * 0.07, z.id));
+        pools.add(bloodPool(new Vector3(z.x, 0.006, z.z), 0.4 + (z.id % 5) * 0.07));
         // the oldest stains go as the bodies do
         if (pools.children.length > 60) pools.remove(pools.children[0]);
       }

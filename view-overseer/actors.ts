@@ -26,7 +26,7 @@ const LEVELS = {
 /** Parts too small to be seen beyond the closest level. */
 const SMALL = /teeth|tongue|lashes|cornea|brows/;
 
-interface Surface { mesh: SkinnedMesh; levels: BufferGeometry[] }
+interface Surface { mesh: SkinnedMesh; levels: BufferGeometry[]; casts: boolean }
 interface Actor {
   character: Character;
   root: Group;
@@ -45,6 +45,7 @@ interface Actor {
   dead: number;          // seconds since death, -1 alive
   seed: number;
   fresh: boolean;
+  near?: boolean;        // throwing a shadow just now
 }
 interface Soldier extends Actor { rifle: Rifle; flash: Group; aim: number; kick: number; shot: number; ahead: number; side: number; step: number; blow: number; struck: number }
 interface Body extends Actor { model: number; id: number | null }
@@ -74,7 +75,7 @@ function levelsOf(meshes: SkinnedMesh[], levels: { triangles: number }[]): Surfa
         return lighter;
       })));
     }
-    return { mesh, levels: made };
+    return { mesh, levels: made, casts: mesh.castShadow };
   });
 }
 
@@ -236,6 +237,11 @@ export async function createActors(world: World) {
     // shadows from just off screen still matter close by
     a.root.visible = far < 8 || frustum.intersectsSphere(sphere);
     a.root.matrixWorldAutoUpdate = a.root.visible;
+    // the dead further off throw no shadow: each would be drawn again for every cascade
+    if (kind === 'zombie' && quality.peopleShadows && a.near !== far < 12) {
+      a.near = far < 12;
+      for (const s of a.surfaces) s.mesh.castShadow = a.near && s.casts;
+    }
     setLevel(a, LEVELS[kind].findIndex((l) => far * (camera.fov / 70) < l.within));
   };
 
@@ -399,6 +405,19 @@ export async function createActors(world: World) {
 
   return {
     group,
+    /** Every body on show at one detail level, so the graphics chip gets all of it before the fight; null
+     *  puts them away again. */
+    warm(level: number | null) {
+      let i = 0;
+      for (const a of [...soldiers.values(), ...pool]) {
+        a.root.visible = a.root.matrixWorldAutoUpdate = level !== null;
+        setLevel(a, level ?? 0);
+        a.root.position.set(((i % 11) - 5) * 0.8, 0, -Math.floor(i / 11) * 0.8);
+        i++;
+        if (level === null) a.fresh = true;
+      }
+      for (const a of soldiers.values()) a.flash.visible = level !== null;
+    },
     reset() {
       for (const a of soldiers.values()) a.fresh = true;
       for (const a of [...taken.values()]) release(a);

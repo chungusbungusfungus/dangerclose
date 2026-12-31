@@ -40,18 +40,28 @@ export function contactShadows(spots: Contact[]): InstancedMesh {
   return mesh;
 }
 
-/** A dark, wet stain with a ragged edge. */
-export function bloodPool(at: Vector3, radius: number, seed = 1): Object3D {
+// One stain material and one disc for every death: a material each would compile a shader on every kill,
+// which stalls the frame.
+let stain: MeshStandardNodeMaterial | null = null;
+const disc = new CircleGeometry(1, 24).rotateX(-Math.PI / 2);
+function stainMaterial() {
   const m = new MeshStandardNodeMaterial({ color: 0x240202, roughness: 0.5, transparent: true, depthWrite: false });
   m.envMapIntensity = 0.25; // wet, but a mirror of the sky would read as water
+  // the ragged edge comes from where on the road it lies, so no two are alike
   const ragged = uv().sub(0.5).length().mul(2)
-    .add(mx_noise_float(vec3(positionWorld.x.mul(5.5), seed, positionWorld.z.mul(5.5))).mul(0.55));
+    .add(mx_noise_float(vec3(positionWorld.x.mul(5.5), 1, positionWorld.z.mul(5.5))).mul(0.55));
   m.opacityNode = smoothstep(0.95, 0.6, ragged).mul(0.92);
   m.polygonOffset = true;
   m.polygonOffsetFactor = -3;
-  const mesh = new InstancedMesh(new CircleGeometry(radius, 24).rotateX(-Math.PI / 2), m, 1);
+  return m;
+}
+
+/** A dark, wet stain with a ragged edge. */
+export function bloodPool(at: Vector3, radius: number): Object3D {
+  const mesh = new InstancedMesh(disc, (stain ??= stainMaterial()), 1);
   const o = new Object3D();
   o.position.copy(at);
+  o.scale.setScalar(radius);
   o.updateMatrix();
   mesh.setMatrixAt(0, o.matrix);
   mesh.receiveShadow = true;

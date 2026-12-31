@@ -9,6 +9,7 @@
     "start": "vite --open",
     "test": "vitest run",
     "shots": "tsx tools/shots.ts",
+    "bench": "tsx tools/bench.ts",
     "typecheck": "tsc --noEmit",
     "build": "vite build"
   },
