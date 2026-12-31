@@ -75,6 +75,23 @@ export function zombieWalk(f: Frame, phase: number, amount: number, limp: number
   f.root[1] += (Math.abs(Math.cos(phase)) - 0.7) * 0.05 * amount;
 }
 
+/**
+ * A step to the side: the legs swing in and out from the hips, the one moving that way lifting its knee.
+ * `phase` in radians, `toLeft` 1 or -1.
+ */
+export function sidestep(f: Frame, phase: number, amount: number, toLeft: number) {
+  if (amount <= 0) return;
+  for (const [side, offset] of [['Left', 0], ['Right', Math.PI]] as const) {
+    const s = Math.sin(phase + offset), c = Math.cos(phase + offset);
+    turn(f, leg(side), Z, toLeft * s * 0.2 * amount);
+    const lift = Math.max(0, c) * amount;
+    turn(f, leg(side), X, -lift * 0.3);
+    turn(f, leg(side).slice(1), X, lift * 0.5);
+    turn(f, leg(side).slice(2), X, -lift * 0.2);
+  }
+  f.root[1] += (Math.abs(Math.cos(phase)) - 0.6) * 0.035 * amount;
+}
+
 /** `t` 0 to 1: a bite or a blow. */
 export function lunge(f: Frame, t: number) {
   const s = Math.sin(t * Math.PI);

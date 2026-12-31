@@ -6,7 +6,7 @@ import {
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { loadCharacter, type Character } from '../characters/load.ts';
 import { bake, fewerStrands } from '../characters/crowd.ts';
-import { flinch, frame, lunge, mix, recoil, turn, type Frame } from '../characters/animate.ts';
+import { flinch, frame, lunge, mix, recoil, sidestep, turn, type Frame } from '../characters/animate.ts';
 import { LEGS, loadClips, play, type Clip } from '../characters/clips.ts';
 import { reloadHands } from '../characters/reload.ts';
 import { reloadProgress } from '../view-firstperson/firstPerson.ts';
@@ -45,7 +45,7 @@ interface Actor {
   seed: number;
   fresh: boolean;
 }
-interface Soldier extends Actor { rifle: Rifle; flash: Group; aim: number; kick: number; shot: number; legs: number; blow: number; struck: number }
+interface Soldier extends Actor { rifle: Rifle; flash: Group; aim: number; kick: number; shot: number; ahead: number; side: number; step: number; blow: number; struck: number }
 interface Body extends Actor { model: number; id: number | null }
 
 /** Bodies ready to stand in for the dead: a few more than the demo can ever have up and down at once. */
@@ -124,6 +124,7 @@ const UPPER = [...UPPER_SPINE, ...['Left', 'Right'].flatMap((side) => [
   ...['Index', 'Middle', 'Pinky', 'Ring', 'Thumb'].flatMap((f) => [1, 2, 3].map((k) => `Hand${f}${k}`)),
 ].map((n) => `mixamorig${side}${n}`))];
 const ARMS = UPPER.filter((n) => !UPPER_SPINE.includes(n));
+const LEG_NAMES = LEGS.map((n) => n.slice('mixamorig'.length));
 const UP = new Vector3(0, 1, 0), ACROSS = new Vector3(1, 0, 0);
 /** Where a soldier's upper body pivots to look up and down. */
 const CHEST = 1.25;
@@ -151,7 +152,7 @@ export async function createActors(world: World) {
     flash.visible = false;
     rifle.muzzle.add(flash);
     group.add(a.root);
-    soldiers.set(u.id, Object.assign(a, { rifle, flash, aim: 0, kick: 0, shot: -1, legs: 0, blow: 1, struck: -1 }));
+    soldiers.set(u.id, Object.assign(a, { rifle, flash, aim: 0, kick: 0, shot: -1, ahead: 1, side: 0, step: 0, blow: 1, struck: -1 }));
   }
   const size = world.demo ? DEMO_POOL : world.zombies.length;
   for (let i = 0; i < size; i++) {
@@ -311,20 +312,27 @@ export async function createActors(world: World) {
     const { ready, aim } = a.character.poses;
     const f = mix(a.pose, ready, aim, a.aim);
 
-    // Legs from the recordings, turned the way of travel and run backwards when backing off.
+    // Legs. Running forward uses the recorded run; walking uses the march; backing off runs the march the
+    // other way; and going sideways is a side step, never a twist of the hips, which looked like a lunge.
     const amount = Math.min(1, a.pace / 0.8);
     let way = a.heading - (a.yaw + Math.PI);
     way = Math.atan2(Math.sin(way), Math.cos(way));
-    const back = Math.abs(way) > 1.75;
-    if (back) way -= Math.sign(way) * Math.PI;
-    a.legs += (Math.max(-1.4, Math.min(1.4, way)) - a.legs) * Math.min(1, dt * 8);
-    const clip = a.pace > 2.2 ? clips.run : clips.march;
-    a.phase += dt * (a.pace / clip.speed) * (clip === clips.run ? 1 : 0.8) * (back ? -1 : 1);
+    // eased as a direction, so a change of course does not snap the legs
+    const ease = Math.min(1, dt * 8);
+    a.ahead += (Math.cos(way) - a.ahead) * ease;
+    a.side += (Math.sin(way) - a.side) * ease;
+    const forward = Math.abs(a.ahead), sideways = Math.min(1, Math.abs(a.side) * 1.2);
+    const running = a.pace > 2.2 && a.ahead > 0.8;
+    const clip = running ? clips.run : clips.march;
+    const rate = Math.min(2, (a.pace / clip.speed) * (running ? 1 : 0.8));
+    a.phase += dt * rate * (a.ahead < -0.2 ? -1 : 1);
+    a.step += dt * Math.min(2.6, a.pace) * Math.PI * 2;
     const [x, , z] = f.root;
-    play(f, clip, a.phase, amount, LEGS);
+    play(f, clip, a.phase, amount * forward * (a.ahead < 0 ? 0.7 : 1), LEGS);
     f.root[0] = x;
     f.root[2] = z;
-    turn(f, LEGS.map((n) => n.slice('mixamorig'.length)), UP, a.legs * amount);
+    if (running) turn(f, LEG_NAMES, UP, Math.max(-0.5, Math.min(0.5, Math.atan2(a.side, a.ahead))) * amount);
+    sidestep(f, a.step, amount * sideways, Math.sign(a.side));
 
     const pitch = u.pitch * a.aim;
     turn(f, UPPER.map((n) => n.slice('mixamorig'.length)), ACROSS, -pitch);
