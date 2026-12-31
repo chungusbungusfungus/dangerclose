@@ -11,7 +11,7 @@ export interface District {
   lamps: Vector3[];
 }
 
-const WIDTH: Record<BuildingName, number> = { corner_drug: 9, corner_tap: 9, row_diner: 8, row_hardware: 10 };
+const WIDTH: Record<BuildingName, number> = { corner_drug: 9, corner_tap: 9, row_diner: 8, row_hardware: 10, row_flats: 9, row_loft: 11 };
 const KERB_Y = 0.13;
 
 export async function createDistrict(time: TimeOfDay): Promise<District> {
@@ -34,7 +34,7 @@ export async function createDistrict(time: TimeOfDay): Promise<District> {
   await put('corner_drug', 17, 8, Math.PI, 0xe0c4a0);
   // down the street, and along the cross street
   const blocks: [BuildingName, number | undefined][] = [
-    ['row_diner', undefined], ['row_hardware', 0xd9b48e], ['row_diner', 0xb8a89c], ['row_hardware', undefined], ['row_diner', 0xe6c6a0],
+    ['row_diner', undefined], ['row_flats', undefined], ['row_hardware', 0xd9c4ae], ['row_loft', undefined], ['row_diner', 0xc8b4a4],
   ];
   for (const side of [-1, 1]) {
     let z = -20.2;
@@ -46,18 +46,23 @@ export async function createDistrict(time: TimeOfDay): Promise<District> {
       z -= w + 0.05;
     }
   }
-  await put('row_hardware', -27.2, -8.4, 0, 0xb9a18c);
-  await put('row_diner', -35.4, -8.4, 0);
-  await put('row_diner', 17.1, -8.4, 0, 0xcaa68a);
-  await put('row_hardware', 25.2, -8.4, 0);
-  await put('row_hardware', -45.6, -8.4, 0, 0xa89890);
-  await put('row_diner', 35.4, -8.4, 0, 0xb09888);
+  for (const [name, x, tint] of [['row_flats', -26.1, undefined], ['row_diner', -34.2, 0xd8c8b8], ['row_loft', -45.3, undefined], ['row_hardware', -55.4, 0xc0ac9c]] as const) await put(name, x, -8.4, 0, tint);
+  for (const [name, x, tint] of [['row_loft', 17.1, undefined], ['row_flats', 28.2, 0xd8c4b0], ['row_diner', 37.3, undefined], ['row_hardware', 45.4, 0xc8b4a0]] as const) await put(name, x, -8.4, 0, tint);
   // the south side of the cross street
-  for (const [name, x, tint] of [['row_hardware', -17.2, 0xd2b098], ['row_diner', -27.4, 0xb8a090], ['row_hardware', -35.6, 0xc8b4a4]] as const) await put(name, x, 8.4, Math.PI, tint);
-  for (const [name, x, tint] of [['row_diner', 25.2, 0xd0b4a0], ['row_hardware', 35.4, 0xb49c8c], ['row_diner', 43.6, 0xd8c0a8]] as const) await put(name, x, 8.4, Math.PI, tint);
+  for (const [name, x, tint] of [['row_loft', -17.2, undefined], ['row_diner', -28.3, 0xd0bca8], ['row_flats', -36.4, undefined], ['row_hardware', -45.5, 0xc8b4a4]] as const) await put(name, x, 8.4, Math.PI, tint);
+  for (const [name, x, tint] of [['row_flats', 26.1, 0xc8bcb0], ['row_loft', 37.2, undefined], ['row_diner', 45.3, 0xd8c0a8]] as const) await put(name, x, 8.4, Math.PI, tint);
+  // both ends of the cross street and the street behind the squad are closed: no camera sees the world stop
+  await put('row_loft', -56, 8, Math.PI / 2);
+  await put('row_flats', -56, -3, Math.PI / 2);
+  await put('row_diner', 55, -11, -Math.PI / 2);
+  await put('row_loft', 55, -3, -Math.PI / 2);
+  await put('row_hardware', 10, 58, Math.PI);
+  await put('row_flats', 0, 58.3, Math.PI);
   // closing the far end of the street
   await put('row_hardware', -9.5, -78, 0, 0xc4a488);
   await put('row_diner', 0.6, -78.3, 0, 0x9a8c84);
+  await put('row_flats', -18.6, -78.2, 0);
+  await put('row_loft', 8.7, -78.2, 0);
 
   for (const [x, z, turn] of [[-5.6, -9.6, 0], [5.6, -23, Math.PI], [-5.6, -38, 0], [5.6, 9.6, Math.PI]]) {
     const lamp = lampPost(time === 'night');

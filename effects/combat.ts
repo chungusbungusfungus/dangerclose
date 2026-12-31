@@ -1,10 +1,17 @@
-// Muzzle flashes, smoke, fire, tracers and ejected cases. Still frames for now.
+// Muzzle flashes, smoke, fire, tracers and ejected cases. Flames and smoke churn with time; nothing drifts yet.
 import {
   AdditiveBlending, Color, DataTexture, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, NormalBlending, PlaneGeometry,
   PointLight, RGBAFormat, Sprite, SpriteNodeMaterial, SRGBColorSpace, Vector3, DoubleSide, CylinderGeometry,
+  type Node, type Blending,
 } from 'three/webgpu';
+import {
+  float, Fn, int, Loop, materialOpacity, mix, mx_noise_float, positionView, smoothstep as fade, texture, time, uniform,
+  uv, vec2, vec3, vec4, viewportLinearDepth, linearDepth, cameraFar, cameraNear,
+} from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { random } from '../buildings/index.ts';
+import { lightAt, lightColourAt, lightCount } from './lights.ts';
+import { quality } from './quality.ts';
 
 function noise2(rnd: () => number, n: number) {
   const g = Array.from({ length: n * n }, rnd);
@@ -71,11 +78,59 @@ const flame = (seed: number) => paint(128, seed, (u, v, f) => {
   const t = (v + 1) / 2; // bottom to top
   const sway = (f(u * 2 + seed, v * 3) - 0.5) * 0.9 * t;
   const width = 0.75 * (1 - t) ** 0.6 * smoothstep(0, 0.2, t);
-  const d = Math.abs(u + sway) + (f(u * 7, v * 5) - 0.5) * 0.55;
-  const a = smoothstep(width, width * 0.25, d);
+  const d = Math.abs(u + sway) + (f(u * 5, v * 4) - 0.5) * 0.4;
+  // soft, broken edges: a flame has no outline
+  const a = smoothstep(width * 1.15, -width * 0.2, d) * (0.75 + 0.5 * f(u * 3 + 5, v * 4 - seed));
   const hot = smoothstep(0.6, 0.05, t) * smoothstep(0.35, 0.0, Math.abs(u + sway));
   return [1, 0.33 + hot * 0.55, 0.04 + hot * 0.4, a];
 });
+
+/** 0 where a puff cuts into a wall or the road, 1 a little way in front of it, so no hard card edges show. */
+const soft = (depth: number) => quality.softParticles
+  ? viewportLinearDepth.sub(linearDepth()).mul(cameraFar.sub(cameraNear)).div(depth).clamp(0, 1)
+  : float(1);
+
+/** Smoke that takes its light from the fires and flashes around it, treating each puff as a round volume. */
+function litPuff(map: DataTexture, albedo: Color, turn: number, softness: number) {
+  const m = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending, rotation: turn });
+  const base = uniform(albedo);
+  const sample = texture(map, uv().add(vec2(
+    mx_noise_float(vec3(uv().mul(3), time.mul(0.25).add(turn))),
+    mx_noise_float(vec3(uv().mul(3).add(7), time.mul(0.25).add(turn))),
+  ).mul(0.11)));
+  const lit = Fn(() => {
+    // bulging toward the eye; turned with the sprite so the lit side stays toward the fire
+    const q = uv().sub(0.5).mul(2);
+    const c = float(Math.cos(turn)), s = float(Math.sin(turn));
+    const flat = vec2(q.x.mul(c).sub(q.y.mul(s)), q.x.mul(s).add(q.y.mul(c))).add(sample.rg.sub(0.6).mul(0.7));
+    const normal = vec3(flat, float(1).sub(flat.dot(flat)).max(0.1).sqrt()).normalize();
+    const sum = vec3(0.8).toVar();
+    Loop({ start: int(0), end: lightCount, type: 'int' }, ({ i }) => {
+      const to = lightAt(i).xyz.sub(positionView);
+      const d2 = to.dot(to);
+      const wrap = normal.dot(to.normalize()).mul(0.6).add(0.4).max(0.05);
+      sum.addAssign(lightColourAt(i).mul(wrap.mul(wrap)).div(d2.add(8)).mul(0.16));
+    });
+    return sum;
+  })();
+  m.colorNode = vec4(sample.rgb.mul(base).mul(lit), 1);
+  m.opacityNode = sample.a.mul(materialOpacity).mul(soft(softness));
+  return m;
+}
+
+/** A soft round glow: the halo round a flame or a flash. */
+function halo(at: Vector3, size: number, colour: number, strength: number): Sprite {
+  const m = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: AdditiveBlending, fog: false });
+  const tint = uniform(new Color(colour).multiplyScalar(strength));
+  const r = uv().sub(0.5).length().mul(2);
+  m.colorNode = vec4(tint, 1);
+  m.opacityNode = float(1).sub(r).clamp(0, 1).pow(2.5).mul(soft(size * 0.25));
+  const s = new Sprite(m);
+  s.position.copy(at);
+  s.scale.setScalar(size);
+  s.renderOrder = 6;
+  return s;
+}
 
 /** A short-lived flash at `at` pointing along `dir`, with its light. */
 export function muzzleFlash(at: Vector3, dir: Vector3, size = 0.3, seed = 1, light = 5): Group {
@@ -98,8 +153,16 @@ export function muzzleFlash(at: Vector3, dir: Vector3, size = 0.3, seed = 1, lig
     s.rotateX(i * Math.PI / 2 + seed);
     g.add(s);
   }
+  g.add(halo(at.clone().addScaledVector(d, size * 0.2), size * 1.7, 0xff8a30, 0.3));
+  const rnd = random(seed * 31 + 1);
+  for (let i = 0; i < 9; i++) {
+    // unburnt powder spitting forward
+    const from = at.clone().addScaledVector(d, size * (0.4 + rnd() * 0.5));
+    const way = d.clone().add(new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.9)).normalize();
+    g.add(tracer(from, from.clone().addScaledVector(way, size * (0.12 + rnd() * 0.35)), size * 0.006));
+  }
   if (light > 0) {
-    const l = new PointLight(0xffa850, light, 9, 2);
+    const l = new PointLight(0xffa850, light * 1.7, 9, 2);
     l.position.copy(at).addScaledVector(d, 0.12).add(new Vector3(0, 0.06, 0));
     g.add(l);
   }
@@ -126,12 +189,16 @@ export function smoke(at: Vector3, opts: SmokeOptions = {}): Group {
   const g = new Group();
   for (let i = 0; i < count; i++) {
     const h = i / count;
-    const m = new SpriteNodeMaterial({ map: maps[i % 3], transparent: true, depthWrite: false, blending: NormalBlending, rotation: rnd() * 6.28 });
-    m.color.set(colour).multiplyScalar(0.75 + rnd() * 0.5);
-    if (glow !== undefined) m.color.lerp(new Color(glow), Math.max(0, 1 - h * 3.2) * 0.85);
+    const turn = rnd() * 6.28;
+    const tint = new Color(colour).multiplyScalar(0.75 + rnd() * 0.5);
+    if (glow !== undefined) tint.lerp(new Color(glow), Math.max(0, 1 - h * 3.2) * 0.6);
+    const m = litPuff(maps[i % 3], tint, turn, size * 0.35);
     m.opacity = opacity * (1 - h * 0.55);
     const s = new Sprite(m);
     s.position.copy(at).add(new Vector3((rnd() - 0.5) * spread.x * (0.4 + h), h * spread.y + (rnd() - 0.5) * 0.4, (rnd() - 0.5) * spread.z * (0.4 + h)));
+    // rolls and leans as it climbs, so a column never reads as one smooth tube
+    const roll = Math.min(spread.y / 12, 1) * size * h;
+    s.position.x += Math.sin(h * 11 + seed) * roll * 0.55 + h * h * roll * 0.9;
     s.scale.setScalar(size * (0.7 + rnd() * 0.6) * (1 + h * grow));
     s.renderOrder = 4;
     g.add(s);
@@ -139,22 +206,61 @@ export function smoke(at: Vector3, opts: SmokeOptions = {}): Group {
   return g;
 }
 
-/** Flames with their own light. */
+/** Layered fire: a scorched patch, a white-hot bed, licking tongues, a heat glow, embers, and its own light. */
 export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
   const rnd = random(seed);
   const maps = [flame(seed), flame(seed + 4), flame(seed + 9)];
   const g = new Group();
-  for (let i = 0; i < 34; i++) {
-    const m = new SpriteNodeMaterial({ map: maps[i % 3], transparent: true, depthWrite: false, blending: AdditiveBlending });
-    m.color.setScalar(0.5 + rnd() * 1.1);
+  const card = (i: number, pos: Vector3, w: number, h: number, strength: number, lean: number, blending: Blending = AdditiveBlending) => {
+    const m = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending, rotation: lean });
+    // the flame picture slides and wobbles upward, so it moves once the game runs
+    const climb = time.mul(1.7).add(rnd() * 10);
+    const wobble = mx_noise_float(vec3(uv().x.mul(3.5), uv().y.mul(3.5).sub(climb), float(i))).mul(uv().y.mul(0.22));
+    const sample = texture(maps[i % 3], uv().add(vec2(wobble, wobble.mul(0.4))));
+    // redder toward the tips and edges, hot only in the thick of the flame
+    m.colorNode = vec4(sample.rgb.mul(mix(vec3(0.55, 0.16, 0.05), vec3(1), sample.a.mul(float(1).sub(uv().y.mul(0.6))))).mul(strength), 1);
+    m.opacityNode = sample.a.mul(soft(size * 0.2));
     const s = new Sprite(m);
-    const h = size * (0.25 + rnd() * rnd() * 1.3);
-    s.position.copy(at).add(new Vector3((rnd() - 0.5) * size * 1.7, h * 0.42 + rnd() * rnd() * size * 0.5, (rnd() - 0.5) * size * 1.4));
-    m.rotation = (rnd() - 0.5) * 0.5;
-    s.scale.set(h * 0.65, h, 1);
+    s.position.copy(pos);
+    s.scale.set(w, h, 1);
     s.renderOrder = 5;
     g.add(s);
+  };
+  const spot = (wide: number, deep: number) => new Vector3((rnd() - 0.5) * wide, 0, (rnd() - 0.5) * deep).add(at);
+  // the bed: short, wide and hottest
+  for (let i = 0; i < 26; i++) {
+    const h = size * (0.25 + rnd() * 0.35);
+    card(i, spot(size * 1.5, size * 1.2).add(new Vector3(0, h * 0.4, 0)), h * 1.25, h, 0.55 + rnd() * 0.65, (rnd() - 0.5) * 0.3);
   }
+  // tongues
+  for (let i = 0; i < 30; i++) {
+    const h = size * (0.35 + rnd() * rnd() * 1.05);
+    const p = spot(size * 1.4, size * 1.1).add(new Vector3(0, h * 0.42 + rnd() * rnd() * size * 0.55, 0));
+    card(i + 1, p, h * (0.55 + rnd() * 0.3), h, 1.1 + rnd() * 2.0, (rnd() - 0.5) * 0.55, NormalBlending);
+  }
+  // torn-off licks above
+  for (let i = 0; i < 9; i++) {
+    const h = size * (0.12 + rnd() * 0.22);
+    card(i + 2, spot(size * 0.9, size * 0.7).add(new Vector3(0, size * (1.0 + rnd() * 0.8), 0)), h * 0.6, h, 0.35 + rnd() * 0.5, (rnd() - 0.5) * 1.4, NormalBlending);
+  }
+  for (let i = 0; i < 70; i++) {
+    const t = rnd();
+    const from = spot(size * (1 + t * 2.4), size * (1 + t * 2)).add(new Vector3(t * t * size * 0.8, size * (0.5 + t * 3.8), 0));
+    const way = new Vector3((rnd() - 0.3) * 0.7, 1, (rnd() - 0.5) * 0.7).normalize();
+    g.add(tracer(from, from.clone().addScaledVector(way, size * (0.025 + rnd() * 0.06)), size * 0.007 * (1 - t * 0.5)));
+  }
+  // the body of the blaze glowing through the tongues
+  g.add(halo(at.clone().add(new Vector3(0, size * 0.45, 0)), size * 2.0, 0xffa03a, 0.55));
+  g.add(halo(at.clone().add(new Vector3(0, size * 0.7, 0)), size * 3.5, 0xff6a18, 0.07));
+  // soot on the ground
+  const soot = new MeshBasicNodeMaterial({ color: 0x050302, transparent: true, depthWrite: false });
+  const ragged = uv().sub(0.5).length().mul(2).add(mx_noise_float(vec3(uv().mul(7), float(seed))).mul(0.35));
+  soot.opacityNode = fade(float(1), float(0.25), ragged).mul(0.8);
+  const patch = new Mesh(new PlaneGeometry(size * 3.6, size * 3.2), soot);
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.copy(at).setY(at.y + 0.015);
+  patch.renderOrder = 1;
+  g.add(patch);
   if (light > 0) {
     const l = new PointLight(0xff7a22, light, 26, 2);
     l.position.copy(at).add(new Vector3(0, size * 0.8, 0));
@@ -165,9 +271,16 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
 
 export function tracer(from: Vector3, to: Vector3, width = 0.008): Mesh {
   const d = to.clone().sub(from);
-  const m = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, opacity: 0.9, fog: false });
-  m.color.setRGB(6, 3.2, 1.2);
-  const mesh = new Mesh(new CylinderGeometry(width, width * 0.2, d.length(), 5, 1, true), m);
+  const length = d.length();
+  const streak = (radius: number, colour: number[], strength: number) => {
+    const m = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
+    m.colorNode = vec3(colour[0], colour[1], colour[2]) as Node<'vec3'>;
+    // bright at the head, fading along the tail
+    m.opacityNode = uv().y.pow(1.5).mul(strength);
+    return new Mesh(new CylinderGeometry(radius, radius * 0.25, length, 6, 1, true), m);
+  };
+  const mesh = streak(width, [8, 4.6, 1.8], 1);
+  mesh.add(streak(width * 3.5, [3, 1.1, 0.25], 0.18));
   mesh.position.copy(from).addScaledVector(d, 0.5);
   mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d.normalize());
   return mesh;

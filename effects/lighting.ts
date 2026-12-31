@@ -1,7 +1,7 @@
 // The one lighting rig, day and night. Every camera (overseer or first person) uses this.
 import {
   DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping, FloatType, HalfFloatType,
-  HemisphereLight, Scene, Vector3, type WebGPURenderer,
+  ACESFilmicToneMapping, HemisphereLight, NeutralToneMapping, Scene, Vector3, type WebGPURenderer,
 } from 'three/webgpu';
 import { color, float, fog, positionView, positionWorld } from 'three/tsl';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
@@ -22,35 +22,48 @@ export interface LightingOptions {
 const SKY = {
   day: {
     sky: 'kloofendal_48d_partly_cloudy_puresky_2k', street: 'german_town_street_1k', sunU: 0.595, sunV: 0.233, cap: 14,
-    envI: 0.8, skyI: 0.75, exposure: 0.92, sun: 0xffedd2, sunI: 3.6, fill: 0.35, skyFill: 0xc4d0e0, bounce: 0x9a8266,
-    fog: 0x9fb0c0, fogDensity: 0.0035,
+    envI: 0.95, skyI: 0.8, exposure: 0.95, sun: 0xfff0da, sunI: 4.2, fill: 0.45, skyFill: 0xd9d8d6, bounce: 0xa98d6c,
+    fog: 0xa9b4bd, fogDensity: 0.0032,
+    // Open shade is lit by blue sky alone; a camera white-balances that away, so the light (not the
+    // sky you see) is pulled most of the way to neutral, and sunlit walls throw warm light back.
+    envNeutral: 0.7, bounceI: 0.9, bounceColour: 0xffd6a8, rimI: 0, rimColour: 0xffffff,
   },
   night: {
     sky: 'rogland_moonlit_night_2k', street: 'cobblestone_street_night_1k', sunU: 0.6, sunV: 0.332, cap: 5,
-    envI: 0.3, skyI: 0.11, exposure: 1.25, sun: 0x8fabe6, sunI: 1.3, fill: 0.55, skyFill: 0x5c70a4, bounce: 0x3a2e28,
-    fog: 0x141c2e, fogDensity: 0.011,
+    envI: 0.34, skyI: 0.11, exposure: 1.12, sun: 0x8eb6da, sunI: 1.35, fill: 0.55, skyFill: 0x486f8e, bounce: 0x40342a,
+    fog: 0x141c2e, fogDensity: 0.01,
+    // a second cool light from behind the far side draws an edge round anyone coming at you
+    envNeutral: 0.2, bounceI: 0.25, bounceColour: 0xff9a55, rimI: 0.4, rimColour: 0x74a6d8,
   },
 };
 
 const skies = new Map<string, Promise<DataTexture>>();
 
-/** An HDRI with its sun capped, so the one directional light stays in charge of hard light and shadow. */
-function hdri(name: string, cap: number): Promise<DataTexture> {
-  let t = skies.get(name);
+/** An HDRI with its sun capped, so the one directional light stays in charge of hard light and shadow.
+ *  `neutral` (0 to 1) pulls its colour toward grey. */
+function hdri(name: string, cap: number, neutral = 0): Promise<DataTexture> {
+  const key = `${name}:${neutral}`;
+  let t = skies.get(key);
   if (!t) {
     const loader = new HDRLoader();
     loader.setDataType(FloatType);
     t = loader.loadAsync(`./assets/env/${name}.hdr`).then((x) => {
       const d = x.image.data as Float32Array;
       const half = new Uint16Array(d.length);
-      for (let i = 0; i < d.length; i++) half[i] = DataUtils.toHalfFloat(Math.min(d[i], cap));
+      for (let i = 0; i < d.length; i += 4) {
+        const luma = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        for (let k = 0; k < 4; k++) {
+          const v = k === 3 ? d[i + k] : d[i + k] + (luma - d[i + k]) * neutral;
+          half[i + k] = DataUtils.toHalfFloat(Math.min(v, cap));
+        }
+      }
       x.image.data = half;
       x.type = HalfFloatType;
       x.mapping = EquirectangularReflectionMapping;
       x.needsUpdate = true;
       return x;
     });
-    skies.set(name, t);
+    skies.set(key, t);
   }
   return t;
 }
@@ -67,11 +80,17 @@ export async function createLighting(scene: Scene, renderer: WebGPURenderer, tim
   // turn the sky so that its sun agrees with the shadows
   const env = await hdri(s.sky, s.cap);
   const turn = (s.sunU - 0.5) * Math.PI * 2 - Math.atan2(dir.z, dir.x);
-  scene.environment = scene.background = env;
+  scene.environment = s.envNeutral ? await hdri(s.sky, s.cap, s.envNeutral) : env;
+  scene.background = env;
+  // the night sky photo has fat bright stars that read as snowfall unless softened
+  scene.backgroundBlurriness = time === 'night' ? 0.035 : 0;
+  scene.userData.time = time;
   scene.environmentRotation.set(0, turn, 0);
   scene.backgroundRotation.set(0, turn, 0);
   scene.environmentIntensity = s.envI;
   scene.backgroundIntensity = s.skyI;
+  // Neutral keeps skin and camouflage their true colour by day; the filmic curve suits fire at night.
+  renderer.toneMapping = time === 'day' ? NeutralToneMapping : ACESFilmicToneMapping;
   renderer.toneMappingExposure = s.exposure;
 
   // haze that thickens with distance and pools near the ground
@@ -90,5 +109,17 @@ export async function createLighting(scene: Scene, renderer: WebGPURenderer, tim
   sun.shadow.radius = quality.shadowMap / 1024;
   scene.add(sun, sun.target);
   scene.add(new HemisphereLight(s.skyFill, s.bounce, s.fill));
+
+  // unshadowed helpers: light thrown back off the street, and at night the edge light
+  const helper = (colour: number, intensity: number, from: Vector3) => {
+    if (!intensity) return;
+    const l = new DirectionalLight(colour, intensity);
+    l.position.copy(focus).addScaledVector(from.normalize(), 40);
+    l.target.position.copy(focus);
+    scene.add(l, l.target);
+  };
+  const flat = new Vector3(dir.x, 0, dir.z).normalize();
+  helper(s.bounceColour, s.bounceI, flat.clone().applyAxisAngle(new Vector3(0, 1, 0), -0.9).setY(0.12));
+  helper(s.rimColour, s.rimI, flat.clone().negate().setY(0.3));
   return { sun };
 }

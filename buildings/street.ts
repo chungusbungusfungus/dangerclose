@@ -1,9 +1,9 @@
 // The road, pavements, street furniture and litter.
 // The main street runs along Z (kerbs at x = ±5, building fronts at x = ±8); a cross street at `crossZ`.
 import {
-  BoxGeometry, CircleGeometry, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry, InstancedMesh, Mesh,
-  MeshStandardNodeMaterial, Object3D, PlaneGeometry, TorusGeometry, Vector2, Vector3,
-  type Node,
+  BoxGeometry, CatmullRomCurve3, CircleGeometry, Color, CylinderGeometry, DoubleSide, Group, IcosahedronGeometry,
+  InstancedMesh, Mesh, MeshStandardNodeMaterial, Object3D, PlaneGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
+  type BufferGeometry, type Node,
 } from 'three/webgpu';
 import {
   float, materialColor, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionViewDirection,
@@ -14,6 +14,9 @@ import { tex } from './materials.ts';
 import { quality } from '../effects/quality.ts';
 
 const inside = (v: Node<'float'>, centre: number, half: number) => smoothstep(half + 0.008, half - 0.008, v.sub(centre).abs());
+
+/** Holes in the tar: x, z, radius. */
+const POTHOLES: [number, number, number][] = [[-1.7, -5.6, 0.75], [2.9, -11.5, 0.55], [-3.3, -19, 0.9], [1.1, -30, 1.3], [3.2, 4.1, 0.5], [-2.2, 10.2, 0.45], [-12.5, 2.4, 0.7]];
 
 async function road(crossZ: number, wet: number) {
   const m = new MeshStandardNodeMaterial({ roughness: 1 });
@@ -48,9 +51,41 @@ async function road(crossZ: number, wet: number) {
   // dirt gathered in the gutters
   const gutter = smoothstep(4.2, 5.0, x.abs()).mul(nearCross);
   colour = mix(colour, vec3(0.09, 0.07, 0.045), gutter.mul(mx_fractal_noise_float(p.mul(3), 4).add(0.6).clamp(0, 1)).mul(0.6));
-  const puddle = texture(await tex('puddles.jpg', false), vec2(p.x, p.z).div(17)).r.mul(wet);
+  // cracks sealed with hot tar, wandering across the lanes
+  const warp = mx_noise_float(p.mul(1.9)).mul(0.22).add(mx_noise_float(p.mul(9)).mul(0.035));
+  const seal = smoothstep(0.016, 0.006, mx_noise_float(vec3(p.x.mul(0.42), 3.1, p.z.mul(0.3))).add(warp.mul(0.5)).abs())
+    .mul(smoothstep(-0.05, 0.2, mx_noise_float(p.mul(0.21).add(9))));
+  colour = mix(colour, vec3(0.012, 0.011, 0.01), seal.mul(0.85));
+  // skid marks: two tyres, swerving
+  let skid: Node<'float'> = float(0);
+  for (const [cx, sway, from, to] of [[1.8, 1.1, -19, -3], [-2.3, -0.7, 9, 24], [0.6, 1.9, -44, -27]]) {
+    const t = z.sub(from).div(to - from);
+    const mid = x.sub(cx).sub(t.mul(3.1).sin().mul(sway));
+    const tyres = smoothstep(0.11, 0.05, mid.abs().sub(0.78).abs());
+    const tread = mx_noise_float(vec3(x.mul(38), 0, z.mul(1.2))).mul(0.5).add(0.8);
+    skid = skid.add(tyres.mul(smoothstep(0, 0.25, t)).mul(smoothstep(1, 0.75, t)).mul(tread));
+  }
+  colour = mix(colour, vec3(0.01, 0.009, 0.008), skid.clamp(0, 1).mul(0.7));
+  // potholes: broken edges, loose aggregate inside, water in the deepest
+  const ragged = mx_fractal_noise_float(p.mul(2.7), 4).mul(0.55);
+  let hole: Node<'float'> = float(0), rim: Node<'float'> = float(0), pool: Node<'float'> = float(0);
+  for (const [hx, hz, r] of POTHOLES) {
+    const d = vec2(x.sub(hx), z.sub(hz)).length().div(r).add(ragged);
+    hole = hole.add(smoothstep(1.0, 0.93, d));
+    rim = rim.add(smoothstep(1.32, 1.0, d).mul(smoothstep(0.93, 1.0, d)));
+    pool = pool.add(smoothstep(0.66, 0.56, d));
+  }
+  hole = hole.clamp(0, 1);
+  pool = pool.clamp(0, 1).mul(wet > 0 ? 1 : 0);
+  const rubble = texture(await tex('ph/concrete_debris_diff.jpg'), vec2(p.x, p.z).mul(1.3)).rgb;
+  colour = mix(colour, rubble.mul(0.2), hole);
+  colour = colour.mul(mix(float(1), float(1.55), rim.clamp(0, 1))).mul(float(1).sub(smoothstep(0.0, 0.5, hole).mul(smoothstep(1.0, 0.5, hole)).mul(0.75)));
+  // standing water: the shared mask, plus what the gutters hold
+  const sheet = texture(await tex('puddles.jpg', false), vec2(p.x, p.z).div(17)).r;
+  const channel = inside(x.abs(), 4.75, 0.22).mul(nearCross).mul(smoothstep(-0.1, 0.25, mx_fractal_noise_float(p.mul(0.8).add(3), 3)));
+  const puddle = sheet.max(channel).max(pool).mul(wet);
   m.colorNode = colour.mul(mix(float(1), float(0.45), puddle));
-  m.roughnessNode = mix(rough, float(0.04), puddle);
+  m.roughnessNode = mix(mix(rough, float(0.55), seal), float(0.04), puddle);
   const mesh = new Mesh(new PlaneGeometry(200, 200), m);
   if (quality.reflections) {
     // standing water mirrors the street; damp tar only faintly, broken up by the grain
@@ -82,7 +117,11 @@ async function paving() {
   const p = positionWorld;
   const stains = smoothstep(0.1, 0.55, mx_fractal_noise_float(p.mul(1.4), 5)).mul(0.4);
   const gum = smoothstep(0.62, 0.68, mx_noise_float(p.mul(14))).mul(0.5);
-  m.colorNode = materialColor.mul(float(1).sub(stains)).mul(float(1).sub(gum));
+  const jag = mx_noise_float(p.mul(3.7)).mul(0.14).add(mx_noise_float(p.mul(17)).mul(0.03));
+  const crack = smoothstep(0.012, 0.003, mx_noise_float(p.mul(0.75).add(23)).add(jag).abs()).mul(smoothstep(0.0, 0.25, mx_noise_float(p.mul(0.33).add(5))));
+  const slab = mx_noise_float(vec3(p.x.div(0.9).floor().mul(7.3), 0, p.z.div(0.9).floor().mul(3.1))).mul(0.16).add(0.97);
+  const dirt = smoothstep(7.0, 8.0, p.x.abs()).mul(mx_fractal_noise_float(p.mul(2.2), 4).add(0.6).clamp(0, 1)).mul(0.35);
+  m.colorNode = materialColor.mul(slab).mul(float(1).sub(stains)).mul(float(1).sub(gum)).mul(float(1).sub(crack.mul(0.8))).mul(float(1).sub(dirt));
   return m;
 }
 
@@ -99,8 +138,9 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
   const rnd = random(77);
   const walk = await paving();
   const stone = new MeshStandardNodeMaterial({ roughness: 0.85 });
-  stone.map = await tex('stone.jpg', true, [1, 0.3]);
-  stone.normalMap = await tex('stone_n.jpg', false, [1, 0.3]);
+  stone.map = await tex('ph/rough_concrete_diff.jpg', true, [1, 1]);
+  stone.normalMap = await tex('ph/rough_concrete_nor.jpg', false, [1, 1]);
+  stone.colorNode = materialColor.mul(mx_fractal_noise_float(positionWorld.mul(2.1), 4).mul(0.55).add(0.68));
   const add = (mesh: Mesh, x: number, y: number, z: number) => {
     mesh.position.set(x, y, z);
     mesh.castShadow = mesh.receiveShadow = true;
@@ -109,23 +149,56 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
   };
   // four raised corners with a kerb of individual stones
   const reach = 60, far = reach / 2 + 5;
+  const stones = Array.from({ length: 5 }, (_, v) => {
+    const g = new BoxGeometry(0.19, 0.16, 0.992, 3, 3, 12);
+    const at = g.attributes.position;
+    const chip = random(300 + v);
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i), y = at.getY(i), z = at.getZ(i);
+      const edge = (Math.abs(x) > 0.09 ? 1 : 0) + (y > 0.075 ? 1 : 0) + (Math.abs(z) > 0.48 ? 1 : 0);
+      if (edge < 2) continue;
+      // the same nudge for every copy of a corner, so faces stay joined
+      const h = Math.abs(Math.sin((x * 91 + y * 57 + z * 23 + v) * 437.5));
+      const k = 0.003 + (h > 0.9 ? 0.024 : 0) + chip() * 0.002;
+      at.setXYZ(i, x - Math.sign(x) * k, y - (y > 0 ? k : 0), z - Math.sign(z) * k * 0.6);
+    }
+    g.computeVertexNormals();
+    return g;
+  });
+  const places: { x: number; z: number; turn: number }[] = [];
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       add(new Mesh(worldUV(new BoxGeometry(reach - 0.3, 0.13, reach - 0.3)), walk), sx * (5.15 + reach / 2), 0.065, crossZ + sz * (5.15 + reach / 2));
       for (let d = 5; d < 5 + far; d += 1.0) {
-        for (const alongZ of [true, false]) {
-          const k = new Mesh(new BoxGeometry(alongZ ? 0.17 : 0.985, 0.155, alongZ ? 0.985 : 0.17), stone);
-          add(k, alongZ ? sx * 5.085 : sx * (d + 0.5), 0.075 + (rnd() - 0.5) * 0.012, alongZ ? crossZ + sz * (d + 0.5) : crossZ + sz * 5.085);
-          k.rotation.y = (rnd() - 0.5) * 0.012;
-        }
+        places.push({ x: sx * 5.085, z: crossZ + sz * (d + 0.5), turn: 0 });
+        places.push({ x: sx * (d + 0.5), z: crossZ + sz * 5.085, turn: Math.PI / 2 });
       }
     }
   }
-  // ironwork
-  const iron = new MeshStandardNodeMaterial({ color: 0x2a2724, roughness: 0.5, metalness: 0.7 });
-  for (const [x, z] of [[1.9, crossZ + 2.2], [-2.6, crossZ - 14], [2.1, crossZ + 12.5]]) {
-    add(new Mesh(new CircleGeometry(0.36, 40), iron), x, 0.004, z).rotation.x = -Math.PI / 2;
-    for (const r of [0.34, 0.24, 0.12]) add(new Mesh(new TorusGeometry(r, 0.008, 6, 40), iron), x, 0.006, z).rotation.x = -Math.PI / 2;
+  const shade = new Color();
+  stones.forEach((g, v) => {
+    const list = places.filter((_, i) => (i * 7 + (i >> 2)) % stones.length === v);
+    const mesh = new InstancedMesh(g, stone, list.length);
+    const o = new Object3D();
+    list.forEach((k, i) => {
+      o.position.set(k.x + (rnd() - 0.5) * 0.018, 0.074 + (rnd() - 0.5) * 0.016, k.z + (rnd() - 0.5) * 0.018);
+      o.rotation.set((rnd() - 0.5) * 0.02, k.turn + (rnd() - 0.5) * 0.024, (rnd() - 0.5) * 0.03);
+      o.updateMatrix();
+      mesh.setMatrixAt(i, o.matrix);
+      // a few stretches painted no-parking yellow, mostly worn off
+      const painted = Math.abs(k.x) < 6 && k.z < crossZ - 9 && k.z > crossZ - 15;
+      mesh.setColorAt(i, shade.set(painted ? 0x8a6c28 : rnd() < 0.3 ? 0x6a6a6c : 0x96989a));
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  });
+  // storm drains in the gutter
+  const iron = new MeshStandardNodeMaterial({ color: 0x2a2724, roughness: 0.45, metalness: 0.7 });
+  const pit = new MeshStandardNodeMaterial({ color: 0x030303, roughness: 1 });
+  for (const [x, z] of [[-4.72, crossZ - 9.6], [4.72, crossZ - 12], [-4.72, crossZ - 27], [4.72, crossZ + 9.8], [-4.72, crossZ + 13]]) {
+    add(new Mesh(new BoxGeometry(0.42, 0.012, 0.78), pit), x, 0.002, z);
+    for (let i = 0; i < 9; i++) add(new Mesh(new BoxGeometry(0.42, 0.02, 0.034), iron), x, 0.008, z - 0.36 + i * 0.09);
+    for (const dx of [-0.21, 0, 0.21]) add(new Mesh(new BoxGeometry(0.035, 0.024, 0.8), iron), x + dx, 0.008, z);
   }
   // litter: torn paper, grit and broken brick, leaves
   const scatter = (geo: PlaneGeometry | IcosahedronGeometry, mat: MeshStandardNodeMaterial, n: number, place: (o: Object3D) => void) => {
@@ -153,6 +226,14 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
     o.rotation.order = 'ZXY';
     o.scale.setScalar(0.4 + rnd() * 0.8);
   });
+  const notices = new MeshStandardNodeMaterial({ roughness: 0.9, side: DoubleSide });
+  notices.map = await tex('posters.jpg');
+  scatter(new PlaneGeometry(0.3, 0.3, 4, 4), notices, 60, (o) => {
+    spot(o, 0.011);
+    o.rotation.set(-Math.PI / 2 + (rnd() - 0.5) * 0.1, 0, rnd() * 6.3);
+    o.rotation.order = 'ZXY';
+    o.scale.set(0.4 + rnd() * 0.3, 0.7 + rnd() * 0.3, 1);
+  });
   const grit = new MeshStandardNodeMaterial({ color: 0x5e5248, roughness: 0.95, flatShading: true });
   scatter(new IcosahedronGeometry(0.035, 0), grit, 900, (o) => {
     spot(o, 0.008);
@@ -165,6 +246,155 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
     o.rotation.set(-Math.PI / 2 + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3, rnd() * 6.3);
     o.scale.set(0.5 + rnd(), 0.3 + rnd() * 0.6, 1);
   });
+  await debris(group, crossZ);
+  group.add(poles());
+  return group;
+}
+
+/** Broken masonry, fallen bricks and window glass, heaped where things have been hit. */
+async function debris(group: Group, crossZ: number) {
+  const rnd = random(911);
+  const lump = (source: BufferGeometry, rough: number) => {
+    const g = source.clone();
+    const at = g.attributes.position;
+    for (let i = 0; i < at.count; i++) {
+      const x = at.getX(i), y = at.getY(i), z = at.getZ(i);
+      const n = 1 + (Math.abs(Math.sin((x * 12.9 + y * 78.2 + z * 37.7) * 437.5)) - 0.5) * rough;
+      at.setXYZ(i, x * n, y * n, z * n);
+    }
+    g.computeVertexNormals();
+    return g;
+  };
+  const scanned = async (name: string, tint: number) => {
+    const m = new MeshStandardNodeMaterial({ color: tint, roughness: 0.95, flatShading: true });
+    m.map = await tex(`ph/${name}_diff.jpg`, true, [1, 1]);
+    return m;
+  };
+  const concrete = await scanned('concrete_debris', 0xb0a89c);
+  const brick = await scanned('red_brick_03', 0xc8a090);
+  const glass = new MeshStandardNodeMaterial({ color: 0x8fb0b4, roughness: 0.03, metalness: 0.85, side: DoubleSide });
+  const heaps: [number, number, number, number][] = [
+    // x, z, radius, how much
+    [-7.6, -13.6, 1.0, 60], [7.65, -16.5, 1.3, 90], [-7.8, -27, 1.6, 110], [-15.8, -7.5, 0.9, 45], [6.4, -8.1, 0.7, 30],
+    [-5.0, -8.4, 0.5, 14], [11.8, -7.6, 1.5, 120], [-2.6, -12.5, 1.1, 22], [3.4, -20, 1.6, 45], [-1.0, -26, 2.0, 60], [2.2, -5.2, 0.8, 12], [7.7, -35, 1.8, 130], [-7.6, -44, 1.4, 80], [7.6, 6.9, 1.0, 40], [-7.7, 9.5, 0.8, 30],
+    ...POTHOLES.map(([x, z, r]) => [x, z, r * 1.7, 16] as [number, number, number, number]),
+  ];
+  const stuff: [BufferGeometry, MeshStandardNodeMaterial, number, number][] = [
+    [lump(new IcosahedronGeometry(0.075, 0), 0.9), concrete, 0.55, 0.05],
+    [lump(new BoxGeometry(0.215, 0.066, 0.1, 2, 1, 1), 0.22), brick, 0.25, 0.034],
+    [lump(new IcosahedronGeometry(0.028, 0), 0.9), concrete, 1.6, 0.012],
+  ];
+  const ground = (x: number) => (Math.abs(x) > 5.15 ? 0.13 : 0);
+  const o = new Object3D();
+  const put = (mesh: InstancedMesh, i: number) => {
+    o.updateMatrix();
+    mesh.setMatrixAt(i, o.matrix);
+  };
+  for (const [geo, mat, share, rest] of stuff) {
+    const counts = heaps.map(([, , , n]) => Math.ceil(n * share));
+    const mesh = new InstancedMesh(geo, mat, counts.reduce((a, b) => a + b, 0));
+    let i = 0;
+    heaps.forEach(([hx, hz, r], h) => {
+      for (let k = 0; k < counts[h]; k++, i++) {
+        const d = rnd() ** 1.7 * r, a = rnd() * 6.3;
+        // fronts stop at |x| = 8: nothing heaps inside a wall
+        const x = Math.max(-7.9, Math.min(7.9, hx + Math.cos(a) * d));
+        const px = Math.abs(hx) > 8 ? hx + Math.cos(a) * d : x;
+        const pile = Math.max(0, 1 - d / r) * (r > 0.8 && h < 10 ? 0.22 : 0) * rnd();
+        o.position.set(px, ground(px) + rest + pile, crossZ + hz + Math.sin(a) * d);
+        const flat = pile < 0.04 ? 0.25 : 1.5;
+        o.rotation.set((rnd() - 0.5) * flat, rnd() * 6.3, (rnd() - 0.5) * flat);
+        o.scale.setScalar(0.45 + rnd() * rnd() * 1.25);
+        put(mesh, i);
+      }
+    });
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  // glass thrown out under the broken shopfronts
+  const shard = new CircleGeometry(0.035, 3);
+  const n = 700;
+  const mesh = new InstancedMesh(shard, glass, n);
+  for (let i = 0; i < n; i++) {
+    const front = i % 3 === 0;
+    const x = front ? -16.5 + rnd() * 8 : (i % 2 ? 1 : -1) * (7.95 - rnd() * rnd() * 1.6);
+    const z = front ? -7.95 + rnd() * rnd() * 1.4 : -9 - rnd() * 34;
+    o.position.set(x, 0.135, crossZ + z);
+    o.rotation.set(-Math.PI / 2 + (rnd() - 0.5) * 0.25, (rnd() - 0.5) * 0.25, rnd() * 6.3);
+    o.scale.set(0.3 + rnd() * 1.2, 0.2 + rnd() * 0.7, 1);
+    put(mesh, i);
+  }
+  mesh.receiveShadow = true;
+  group.add(mesh);
+}
+
+/** Leaning utility poles, sagging wires and a dead traffic signal: what hangs between the roofs. */
+function poles(): Group {
+  const group = new Group();
+  const wood = new MeshStandardNodeMaterial({ color: 0x3b2c20, roughness: 0.95 });
+  wood.colorNode = materialColor.mul(mx_fractal_noise_float(positionWorld.mul(vec3(14, 1.2, 14)), 4).mul(0.6).add(1));
+  const black = new MeshStandardNodeMaterial({ color: 0x0b0b0c, roughness: 0.6, metalness: 0.3 });
+  const amber = new MeshStandardNodeMaterial({ color: 0x3a2608, roughness: 0.2 });
+  const add = (geo: BufferGeometry, mat: MeshStandardNodeMaterial, x: number, y: number, z: number) => {
+    const mesh = new Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const wire = (a: number[], b: number[], sag: number, r = 0.009) => {
+    const from = new Vector3(...a as [number, number, number]), to = new Vector3(...b as [number, number, number]);
+    const pts = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      const p = from.clone().lerp(to, t);
+      p.y -= sag * 4 * t * (1 - t);
+      return p;
+    });
+    add(new TubeGeometry(new CatmullRomCurve3(pts), 40, r, 4), black, 0, 0, 0);
+  };
+  const spots = [[-5.7, -18.5, 0.02], [-5.7, -34, -0.035], [-5.7, -52, 0.015], [-5.7, 14, -0.02]];
+  for (const [x, z, lean] of spots) {
+    add(new CylinderGeometry(0.11, 0.17, 9.4, 10), wood, x, 4.7, z).rotation.z = lean;
+    const top = x - Math.sin(lean) * 4.4;
+    for (const [y, w] of [[8.95, 1.7], [8.35, 1.2]]) {
+      add(new BoxGeometry(w, 0.1, 0.1), wood, top, y, z);
+      for (const dx of [-0.45, -0.2, 0.2, 0.45]) add(new CylinderGeometry(0.03, 0.04, 0.11, 8), black, top + dx * w, y + 0.1, z);
+    }
+    add(new CylinderGeometry(0.24, 0.24, 0.7, 14), black, x + 0.3, 7.4, z);
+  }
+  const line = [spots[3], spots[0], spots[1], spots[2]];
+  for (let i = 0; i < line.length - 1; i++) {
+    const [ax, az] = line[i], [bx, bz] = line[i + 1];
+    for (const dx of [-0.75, -0.34, 0.34, 0.75]) wire([ax + dx, 9.05, az], [bx + dx, 9.05, bz], 0.35 + Math.abs(dx) * 0.2);
+    wire([ax, 7.1, az], [bx, 7.1, bz], 0.6, 0.018);
+  }
+  // service drops to the fronts, and one line torn down
+  wire([-5.7, 8.3, -18.5], [8.0, 7.4, -24], 0.7);
+  wire([-5.7, 8.3, -34], [8.0, 8.6, -31], 0.5);
+  wire([-5.7, 8.9, -18.5], [-8.0, 6.9, -12], 0.25);
+  wire([-5.7, 8.9, -34], [-4.2, 0.03, -39], 0.9, 0.012);
+  // the signal over the junction, dark, hung crooked
+  wire([-8, 7.6, -8], [8, 7.6, 8], 0.9, 0.012);
+  wire([8, 7.6, -8], [-8, 7.6, 8], 0.9, 0.012);
+  const head = new Group();
+  head.position.set(0.15, 6.15, 0.15);
+  head.rotation.set(0.05, 0.3, 0.13);
+  head.add(new Mesh(new BoxGeometry(0.34, 0.95, 0.34), black));
+  for (const [i, y] of [0.29, 0, -0.29].entries()) {
+    for (const turn of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const face = new Group();
+      face.rotation.y = turn;
+      const lens = new Mesh(new CircleGeometry(0.11, 20), i === 1 ? amber : black);
+      lens.position.set(0, y, 0.172);
+      const hood = new Mesh(new CylinderGeometry(0.13, 0.13, 0.14, 16, 1, true, -Math.PI / 2, Math.PI), black);
+      hood.rotation.x = Math.PI / 2;
+      hood.position.set(0, y + 0.01, 0.23);
+      face.add(lens, hood);
+      head.add(face);
+    }
+  }
+  head.traverse((o) => { o.castShadow = true; });
+  group.add(head);
   return group;
 }
 

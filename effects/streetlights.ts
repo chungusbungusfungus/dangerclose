@@ -14,7 +14,7 @@ function shaft(head: Vector3): Mesh {
   const down = smoothstep(0.0, 0.85, uv().y).pow(1.6);
   const drift = mx_noise_float(positionWorld.mul(1.3)).mul(0.35).add(0.85);
   m.colorNode = color(0xffa24a);
-  m.opacityNode = through.mul(down).mul(drift).mul(0.085);
+  m.opacityNode = through.mul(down).mul(drift).mul(0.05);
   const cone = new Mesh(new CylinderGeometry(0.16, 2.6, height, 40, 1, true), m);
   cone.position.set(head.x, head.y - height / 2, head.z);
   cone.renderOrder = 3;
@@ -32,6 +32,7 @@ export function streetLights(heads: Vector3[], shadowed = 1): Group {
       spot.shadow.mapSize.set(quality.shadowMap / 2, quality.shadowMap / 2);
       spot.shadow.bias = -0.0004;
       spot.shadow.normalBias = 0.02;
+      spot.shadow.radius = 4;
     }
     group.add(spot, spot.target);
     if (quality.volumetrics) group.add(shaft(head));

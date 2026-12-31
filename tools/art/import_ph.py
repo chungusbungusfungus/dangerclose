@@ -14,6 +14,7 @@ SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 PROPS = {  # id: (texture size, triangle budget)
     'covered_car': (1024, 14000), 'fire_hydrant': (512, 5000), 'concrete_road_barrier': (512, 2500), 'trashbag': (512, 4000),
     'metal_trash_can': (512, 4000), 'old_military_crate': (512, 4000), 'utility_box_01': (512, 3000), 'barrel_03': (512, 3000),
+    'cardboard_box_01': (512, 4000), 'old_tyre': (512, 2500), 'water_manhole_cover': (512, 1500), 'wooden_crate_02': (512, 1200),
 }
 
 # some downloads hold two variants side by side: the one to keep, and its x offset

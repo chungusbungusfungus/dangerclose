@@ -1,11 +1,11 @@
 // Shared surfaces for buildings and streets. Models carry only material names.
 import {
-  DoubleSide, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, RepeatWrapping, SRGBColorSpace,
-  Texture, TextureLoader, Vector2, type Material,
+  Color, DoubleSide, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, RepeatWrapping, SRGBColorSpace,
+  Texture, TextureLoader, Vector2, type Material, type Node,
 } from 'three/webgpu';
 import {
-  float, materialColor, mix, mx_fractal_noise_float, mx_noise_float, normalView,
-  positionViewDirection, positionWorld, smoothstep, vec3,
+  float, materialColor, mix, mx_fractal_noise_float, mx_noise_float, normalView, normalWorld,
+  positionViewDirection, positionWorld, smoothstep, texture, vec3,
 } from 'three/tsl';
 import { streetReflection, type TimeOfDay } from '../effects/lighting.ts';
 
@@ -70,7 +70,10 @@ function glass(strength: number, envMap: Texture) {
   m.envMapIntensity = strength;
   m.specularIntensity = 1;
   const facing = normalView.dot(positionViewDirection).abs();
-  const dirt = smoothstep(0.1, 0.7, mx_fractal_noise_float(positionWorld.mul(1.7), 4)).mul(0.28);
+  // rain marks and grime, heavier low down on each pane
+  const dirt = smoothstep(0.1, 0.7, mx_fractal_noise_float(positionWorld.mul(1.7), 4)).mul(0.24)
+    .add(smoothstep(0.2, 0.7, mx_fractal_noise_float(positionWorld.mul(vec3(9, 0.8, 9)), 3)).mul(0.14));
+  m.roughnessNode = dirt.mul(0.7).add(0.02);
   m.opacityNode = mix(float(0.22), float(0.92), float(1).sub(facing).pow(3)).add(dirt).min(1);
   return m;
 }
@@ -99,6 +102,53 @@ export async function buildingMaterials(time: TimeOfDay, brickTint = 0xffffff): 
     m.side = DoubleSide;
     return m;
   };
+  // brickwork: soot washed down in streaks, pale salts, patches that drift warm and cool
+  const wall = async (name: string, tile: [number, number], tint: number, normal = 1.3) => {
+    const m = await surface(name, tile, { tint, vary: 0.4, normal });
+    const p = positionWorld;
+    const streak = smoothstep(0.05, 0.6, mx_fractal_noise_float(p.mul(vec3(2.4, 0.2, 2.4)), 4)).mul(0.42);
+    const soot = smoothstep(0.1, 0.55, mx_fractal_noise_float(p.mul(0.55).add(17), 5)).mul(0.3);
+    const salt = smoothstep(0.42, 0.75, mx_fractal_noise_float(p.mul(1.1).add(41), 5)).mul(0.14);
+    const drift = mix(vec3(1.09, 0.97, 0.9), vec3(0.9, 0.98, 1.06), mx_noise_float(p.mul(0.19).add(7)).add(0.5).clamp(0, 1));
+    m.colorNode = mix((m.colorNode as Node<'vec3'>).mul(drift).mul(float(1).sub(streak)).mul(float(1).sub(soot)), vec3(0.42, 0.38, 0.33), salt);
+    return m;
+  };
+  /** Things inside a shop, with a share of bounced light so they never drop to black. */
+  const stock = async (lit: boolean, colour: number, map?: string, repeat: [number, number] = [1, 1]) => {
+    const m = new MeshStandardNodeMaterial({ color: colour, roughness: 0.7, side: DoubleSide });
+    m.envMapIntensity = 0.1;
+    if (map) m.map = await tex(map, true, repeat);
+    const k = time === 'night' ? (lit ? 0.75 : 0.012) : lit ? 0.3 : 0.16;
+    const pool = mx_noise_float(positionWorld.mul(1.1)).mul(0.5).add(1);
+    const high = smoothstep(0, 2.8, positionWorld.y).mul(0.8).add(0.35);
+    const warm = time === 'night' ? vec3(1.0, 0.72, 0.45) : vec3(1.0, 0.95, 0.88);
+    m.emissiveNode = (m.map ? texture(m.map).rgb : vec3(1)).mul(materialColor.rgb).mul(warm).mul(pool).mul(high).mul(k);
+    return m;
+  };
+  const tube = (lit: boolean) => {
+    const m = plain(0xbdbab0, 0.3);
+    if (lit && time === 'night') {
+      m.emissive.set(0xffe2b8);
+      m.emissiveIntensity = 7;
+    }
+    return m;
+  };
+  /** The far wall of an upstairs room: by night a lamp is burning in it. */
+  const roomBack = async () => {
+    const m = new MeshStandardNodeMaterial({ roughness: 1, side: DoubleSide });
+    m.envMapIntensity = 0.04;
+    m.map = await tex('rooms.jpg');
+    m.color.set(time === 'night' ? 0x302820 : 0x5a544c);
+    if (time === 'night') {
+      m.emissiveNode = texture(m.map).rgb.mul(vec3(1.0, 0.8, 0.55)).mul(mx_noise_float(positionWorld.mul(0.6)).mul(0.6).add(1.15));
+    }
+    return m;
+  };
+  const curtainLit = async (tint: number) => {
+    const m = await fabric(tint);
+    if (time === 'night') m.emissiveNode = materialColor.rgb.mul(vec3(1.0, 0.6, 0.3)).mul(smoothstep(-0.5, 0.6, mx_noise_float(positionWorld.mul(1.9))).mul(0.55).add(0.1));
+    return m;
+  };
   const sign = async (name: string) => {
     const m = new MeshStandardNodeMaterial({ roughness: 0.55 });
     m.map = await tex(`${name}.jpg`);
@@ -111,8 +161,38 @@ export async function buildingMaterials(time: TimeOfDay, brickTint = 0xffffff): 
   posters.polygonOffsetFactor = -3;
 
   return {
-    brick: await surface('ph/red_brick_03', [1.15, 1.15], { tint: brickTint, vary: 0.45, normal: 1.3 }),
-    stone: await surface('ph/rough_concrete', [1.2, 1.2], { tint: 0xc9c0ae, vary: 0.3 }),
+    brick: await wall('ph/red_brick_03', [1.15, 1.15], brickTint),
+    brick_mixed: await wall('ph/brick_wall_001', [1.35, 1.35], brickTint),
+    brick_white: await wall('ph/whitewashed_brick', [1.7, 1.7], brickTint, 1),
+    brick_brown: await wall('ph/factory_brick', [1.3, 1.3], brickTint),
+    brick_painted: await wall('ph/painted_worn_brick', [2.0, 2.0], new Color(brickTint).multiply(new Color(0xa79c92)).getHex(), 1.6),
+    brick_old: await wall('ph/castle_brick_02_red', [1.6, 1.6], brickTint, 1.4),
+    plywood: await surface('ph/weathered_brown_planks', [3.4, 3.4], { tint: 0xe8d6b4, vary: 0.5, normal: 0.5 }),
+    shutter: await surface('ph/painted_metal_shutter', [1.5, 1.5], { tint: 0xb4b8b0, metal: 0.45, vary: 0.45 }),
+    shutter_rust: await surface('ph/rusty_metal_shutter', [1.5, 1.5], { metal: 0.45, vary: 0.45 }),
+    terracotta: plain(0x8a4a30, 0.85),
+    graffiti: await decal('graffiti.png', 0.95),
+    ghostsign: await decal('ghostsign.png', 1),
+    scorch: await decal('scorch.png', 1),
+    banner: await (async () => {
+      const m = new MeshStandardNodeMaterial({ roughness: 0.95, side: DoubleSide });
+      m.map = await tex('banner.jpg');
+      return m;
+    })(),
+    room_burnt: await surface('ph/damaged_plaster', [2.2, 2.2], { tint: 0xb4a490, vary: 0.9 }),
+    room_wall_lit: await stock(true, 0xb7b39c, 'ph/damaged_plaster_diff.jpg', [0.4, 0.4]),
+    room_wall_dim: await stock(false, 0x9a9488, 'ph/damaged_plaster_diff.jpg', [0.4, 0.4]),
+    room_floor_lit: await stock(true, 0x9a9a9a, 'floor.jpg'),
+    room_floor_dim: await stock(false, 0x8a8a8a, 'floor.jpg'),
+    room_shelf_lit: await stock(true, 0x6b5a46),
+    room_shelf_dim: await stock(false, 0x5c4a38),
+    room_goods_lit: await stock(true, 0xffffff, 'labels.jpg'),
+    room_goods_dim: await stock(false, 0xd8d8d8, 'labels.jpg'),
+    room_tube_lit: tube(true),
+    room_tube_dim: tube(false),
+    sign_laundry: await sign('sign_laundry'),
+    sign_market: await sign('sign_market'),
+    stone: await surface('ph/rough_concrete', [1.2, 1.2], { tint: 0x9d9b94, vary: 0.45 }),
     concrete: await surface('ph/concrete_wall_008', [2.7, 2.7]),
     tar: await surface('tar', [3, 3]),
     wood: await surface('ph/weathered_brown_planks', [1.8, 1.8], { tint: 0xc8b49a }),
@@ -131,7 +211,10 @@ export async function buildingMaterials(time: TimeOfDay, brickTint = 0xffffff): 
     awning_b: await fabric(0xd9d0b8),
     glass: glass(1.3, reflection),
     glass_shop: glass(1.0, reflection),
-    room_lit: interior(time, true, false),
+    room_lit: await roomBack(),
+    curtain_a_lit: await curtainLit(0x8a3f34),
+    curtain_b_lit: await curtainLit(0xbfb59a),
+    curtain_c_lit: await curtainLit(0x4a5a66),
     room_lit_shell: interior(time, true, true),
     room_dark: interior(time, false, false),
     room_dark_shell: interior(time, false, true),
@@ -150,9 +233,13 @@ export async function buildingMaterials(time: TimeOfDay, brickTint = 0xffffff): 
 }
 
 export async function burlapMaterial(): Promise<MeshStandardNodeMaterial> {
-  const m = await surface('ph/hessian_230', [0.3, 0.3], { tint: 0xc9bfa6, vary: 0.6, normal: 1.6 });
+  const m = await surface('ph/hessian_230', [0.42, 0.42], { tint: 0xc9bd94, vary: 0.6, normal: 3.6 });
   const dust = smoothstep(-0.1, 0.55, mx_fractal_noise_float(positionWorld.mul(3.3), 4));
-  m.colorNode = materialColor.mul(mix(vec3(0.78, 0.74, 0.7), vec3(1.12, 1.08, 1.0), dust))
+  // shade under each belly and dirt ground into it, pale dust on top
+  const up = normalWorld.y.mul(0.5).add(0.5);
+  const grey = materialColor.rgb.dot(vec3(0.3, 0.55, 0.15));
+  m.colorNode = mix(vec3(grey), materialColor.rgb, 0.6).mul(mix(float(0.55), float(1.18), smoothstep(0.1, 0.95, up)))
+    .mul(mix(vec3(0.66, 0.62, 0.56), vec3(1.08, 1.04, 0.96), dust))
     .mul(mx_fractal_noise_float(positionWorld.mul(9), 3).mul(0.25).add(1));
   return m;
 }
