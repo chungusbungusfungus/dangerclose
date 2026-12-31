@@ -1,8 +1,8 @@
-import { createRenderer, backendName } from './renderer.ts';
-import { createPerfDisplay } from '../ui/perf.ts';
+import { createRenderer } from './renderer.ts';
+import { startGame } from './play.ts';
 import { lookShots } from '../lookcheck/shots.ts';
 
-declare global { interface Window { __ready?: boolean; __error?: string } }
+declare global { interface Window { __ready?: boolean; __error?: string; __dc?: ReturnType<typeof startGame> } }
 
 async function runShot(id: string) {
   const shot = lookShots.find((s) => s.id === id);
@@ -29,7 +29,7 @@ async function main() {
   }
   const renderer = await createRenderer(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
-  createPerfDisplay(renderer, backendName(renderer));
+  window.__dc = startGame(renderer);
   window.__ready = true;
 }
 

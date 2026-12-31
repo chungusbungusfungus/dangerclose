@@ -1,2 +1,7 @@
 // The simulation. No graphics code may be imported anywhere under sim/.
-export const TICKS_PER_SECOND = 30;
+export * from './types.ts';
+export { TICKS_PER_SECOND, DT } from './time.ts';
+export { createWorld, applyCommand, step, type Scenario } from './world.ts';
+export { raycast, direction, yawTo, dist, EYE_HEIGHT, HEAD_FROM } from './geom.ts';
+export { WEAPONS } from './combat.ts';
+export { BOUNDS, B_X, STREET_HALF } from './level.ts';
