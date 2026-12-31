@@ -5,7 +5,7 @@ export interface PerfSample { simMs: number; zombies: number; }
 
 export function createPerfDisplay(renderer: WebGPURenderer, backend: string) {
   const el = document.createElement('pre');
-  el.style.cssText = 'position:fixed;right:8px;top:8px;margin:0;padding:8px 10px;background:#000b;color:#cfe;font:12px/1.4 monospace;pointer-events:none;z-index:50;display:none';
+  el.style.cssText = 'position:fixed;right:8px;top:96px;margin:0;padding:8px 10px;background:#000b;color:#cfe;font:12px/1.4 monospace;pointer-events:none;z-index:50;display:none';
   document.body.appendChild(el);
   addEventListener('keydown', (e) => {
     if (e.code === 'Backquote') el.style.display = el.style.display === 'none' ? 'block' : 'none';
