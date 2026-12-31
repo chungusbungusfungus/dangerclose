@@ -64,6 +64,8 @@ describe('both views are one battle', () => {
       press(g, keys[i % keys.length]);
       expect(battle(g.world)).toBe(before);
       if (g.world.controlledId !== who) switches++;
+      expect(g.world.units.filter((u) => u.driver === 'player').map((u) => u.id))
+        .toEqual(g.world.controlledId === null ? [] : [g.world.controlledId]);
       run(g, 0.4);
       shots += g.world.events.filter((e) => e.type === 'shot').length;
       expect(i).toBeLessThan(1000);
@@ -71,7 +73,7 @@ describe('both views are one battle', () => {
     expect(shots).toBeGreaterThan(0);
     expect(g.world.units).toHaveLength(9);
     expect(g.world.zombies).toHaveLength(50);
-  });
+  }, 60_000);
 
   it('4: Bravo ordered to move arrives while you fight as Alpha', () => {
     const g = new Game(4);

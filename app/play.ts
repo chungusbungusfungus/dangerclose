@@ -21,6 +21,13 @@ export function startGame(renderer: WebGPURenderer) {
   view.scene.add(camera);
 
   const restart = () => {
+    view.scene.traverse((o) => {
+      const mesh = o as { geometry?: { dispose(): void }; material?: { dispose?(): void } };
+      if (o === camera || o.parent === camera) return;
+      mesh.geometry?.dispose();
+      mesh.material?.dispose?.();
+    });
+    view.scene.remove(camera);
     game = new Game(++seed);
     view = createWorldView(game.world);
     view.scene.add(camera);
@@ -75,6 +82,8 @@ export function startGame(renderer: WebGPURenderer) {
 
   addEventListener('keydown', (e) => {
     if (e.code === 'Tab' || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    // Browser shortcuts (Ctrl+R, Cmd+Tab) are not game keys, and their key-up often never arrives.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.repeat) return;
     if (e.code === 'Enter' && (game.world.zombies.every((z) => !z.alive) || game.world.units.every((u) => !u.alive))) return restart();
     if (e.code === 'Escape') hud.closeMenu();
@@ -105,7 +114,10 @@ export function startGame(renderer: WebGPURenderer) {
     mouse.dragging = false;
     if (e.button === 0) game.setFiring(false);
   });
+  addEventListener('pointercancel', () => { mouse.dragging = false; game.setFiring(false); });
   addEventListener('pointermove', (e) => {
+    // A second button pressed or let go while one is held arrives as a move, not a down or up.
+    if (game.mode === 'first' && e.button === 0) game.setFiring((e.buttons & 1) !== 0);
     // Pointer lock reports no real position, and browsers can emit a still "move" at 0,0 around it,
     // which would read as the mouse resting on a screen edge. Only a real, free move counts.
     if (!locked() && (e.movementX || e.movementY) && (e.clientX || e.clientY)) Object.assign(mouse, { x: e.clientX, y: e.clientY, inside: true });

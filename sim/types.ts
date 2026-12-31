@@ -27,6 +27,7 @@ export interface Unit {
   mag: number; reserve: number;
   reloadTicks: number; cooldown: number;
   kills: number;
+  supplies: number;         // health a medic still has to give
   driver: Driver;
   input: PlayerInput | null;
   resume: boolean;          // just handed back to the AI
@@ -75,6 +76,7 @@ export interface World {
   zombies: Zombie[];
   controlledId: number | null;
   events: SimEvent[];
+  scent: Point[];           // where the zombies last sensed soldiers; in the world so a reload matches
 }
 
 export type Command =

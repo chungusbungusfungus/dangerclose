@@ -1,5 +1,5 @@
 // The one battle. Cameras and HUDs read this; only applyCommand and step change it.
-import { separate, soldierAI, walk, zombiesAI } from './ai.ts';
+import { separate, soldierAI, treat, walk, zombiesAI, MEDIC_SUPPLIES } from './ai.ts';
 import { fire, startReload, tickWeapon, WEAPONS } from './combat.ts';
 import { dist, random, UNIT_RADIUS } from './geom.ts';
 import { BOUNDS, B_X, buildLevel } from './level.ts';
@@ -21,15 +21,17 @@ export interface Scenario {
 export function createWorld(seed: number, scenario: Scenario = {}): World {
   const { boxes, cover } = buildLevel();
   const w: World = {
-    seed, rng: seed | 0, tick: 0, boxes, cover, groups: [], units: [], zombies: [], controlledId: null, events: [],
+    seed, rng: seed | 0, tick: 0, boxes, cover, groups: [], units: [], zombies: [], controlledId: null, events: [], scent: [],
   };
-  let unitId = 101;
+  // Unit and zombie IDs share one damage path, so they must never overlap however big the horde.
+  let unitId = 10001;
   const squad = (id: number, name: string, x: number, members: [Role, string][]) => {
     w.groups.push({ id, name, order: { kind: 'hold', x, z: 0 }, overrun: false, lastAlertTick: -100000 });
     for (const [role, unitName] of members) {
       w.units.push({
         id: unitId++, groupId: id, role, name: unitName, x, z: 2, yaw: 0, pitch: 0, health: 100, alive: true,
         mag: WEAPONS[role].mag, reserve: WEAPONS[role].reserve, reloadTicks: 0, cooldown: 0, kills: 0,
+        supplies: role === 'medic' ? MEDIC_SUPPLIES : 0,
         driver: 'ai', input: null, resume: false, slot: { x, z: 2, yaw: 0, coverId: null }, path: [], targetId: null, aimTicks: 0,
       });
     }
@@ -101,7 +103,9 @@ function order(w: World, groupId: number, kind: OrderKind, x: number, z: number)
     for (const u of w.units) {
       if (u.groupId !== groupId || !u.alive) continue;
       // Settle into cover if it is a step away, otherwise stay put.
-      const c = w.cover.find((p) => dist(p.x, p.z, u.x, u.z) < 1.5);
+      // Two soldiers told to share one spot would shove each other forever.
+      const c = w.cover.find((p) => dist(p.x, p.z, u.x, u.z) < 1.5 && !w.units.some(
+        (o) => o !== u && o.alive && o.groupId === groupId && dist(o.slot.x, o.slot.z, p.x, p.z) < 0.7));
       u.slot = c ? { x: c.x, z: c.z, yaw: c.yaw, coverId: c.boxId } : { x: u.x, z: u.z, yaw: u.yaw, coverId: null };
       u.path = [];
     }
@@ -167,7 +171,7 @@ function drive(w: World, u: Unit): void {
 function watchForOverrun(w: World): void {
   for (const g of w.groups) {
     const members = w.units.filter((u) => u.groupId === g.id && u.alive);
-    if (!members.length) continue;
+    if (!members.length) { g.overrun = false; continue; }
     const close = w.zombies.filter((z) => z.alive && members.some((u) => dist(u.x, u.z, z.x, z.z) < 12)).length;
     const bad = close >= Math.max(5, members.length + 1);
     if (bad && !g.overrun && w.tick - g.lastAlertTick > 25 * TICKS_PER_SECOND) {
@@ -184,8 +188,11 @@ export function step(w: World): void {
   for (const u of w.units) {
     if (!u.alive) continue;
     tickWeapon(u);
+    const x = u.x, z = u.z;
     if (u.driver === 'player') drive(w, u);
     else soldierAI(w, grid, u);
+    // Same rule whoever is driving: a medic standing still and not shooting patches people up.
+    if (u.role === 'medic' && u.x === x && u.z === z && u.cooldown === 0) treat(w, u);
   }
   zombiesAI(w, grid);
   separate(w);

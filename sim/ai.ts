@@ -6,7 +6,11 @@ import { DT, TICKS_PER_SECOND } from './time.ts';
 import type { Unit, World, Zombie } from './types.ts';
 
 const SPEED = { move: 3.2, attack: 2.2, hold: 3, fallback: 4.2 } as const;
-const BITE_DAMAGE = 9;
+// Low cover is what makes position matter: most of a bite across it lands on the sandbags.
+const BITE_EXPOSED = 13;
+const BITE_OVER_COVER = 5;
+export const MEDIC_SUPPLIES = 300;
+const TREAT_REACH = 2.5;
 const BITE_DELAY = Math.round(1.1 * TICKS_PER_SECOND);
 
 export function walk(w: World, p: { x: number; z: number }, tx: number, tz: number, speed: number, radius: number): void {
@@ -48,6 +52,23 @@ function chooseTarget(w: World, u: Unit, range: number): { z: Zombie; pitch: num
   return null;
 }
 
+const hurtFriend = (w: World, medic: Unit, reach: number, below: number) => w.units
+  .filter((u) => u.groupId === medic.groupId && u.alive && u.health < below && dist(u.x, u.z, medic.x, medic.z) <= reach)
+  .sort((a, b) => a.health - b.health || a.id - b.id)[0];
+
+const zombieNear = (w: World, x: number, z: number, reach: number) =>
+  w.zombies.find((e) => e.alive && dist(e.x, e.z, x, z) < reach);
+
+/** A medic with a hand free tops up whoever within arm's reach is worst off, themselves included. */
+export function treat(w: World, medic: Unit): void {
+  if (w.tick % 5 !== 0 || medic.supplies <= 0 || zombieNear(w, medic.x, medic.z, 3)) return;
+  const patient = hurtFriend(w, medic, TREAT_REACH, 100);
+  if (!patient) return;
+  const amount = Math.min(2, 100 - patient.health, medic.supplies);
+  patient.health += amount;
+  medic.supplies -= amount;
+}
+
 export function soldierAI(w: World, grid: Grid, u: Unit): void {
   const group = w.groups.find((g) => g.id === u.groupId)!;
   const kind = group.order.kind;
@@ -62,7 +83,26 @@ export function soldierAI(w: World, grid: Grid, u: Unit): void {
   const target = chooseTarget(w, u, range);
   const holdToShoot = !!target && kind === 'attack' && !arrived;
 
-  if (!arrived && !holdToShoot) {
+  // Badly hurt, or caught reloading, with one nearly on top of you: give ground.
+  const threat = u.health < 45 || u.reloadTicks > 0 ? zombieNear(w, u.x, u.z, 3) : undefined;
+  // The medic goes to whoever is hurt, as long as nothing is close.
+  const patient = u.role === 'medic' && u.supplies > 0 && kind === 'hold' && !zombieNear(w, u.x, u.z, 8)
+    // Stays until the one in reach is whole, and walks only to the badly hurt.
+    ? hurtFriend(w, u, TREAT_REACH, 100) ?? hurtFriend(w, u, 12, 70) : undefined;
+
+  if (threat) {
+    const d = dist(u.x, u.z, threat.x, threat.z) || 1;
+    walk(w, u, u.x + (u.x - threat.x) / d, u.z + (u.z - threat.z) / d, SPEED.hold, UNIT_RADIUS);
+    u.path = [];
+  } else if (patient && patient !== u) {
+    // Sandbags are often in the way, so go round them.
+    if (dist(u.x, u.z, patient.x, patient.z) > TREAT_REACH - 0.5) {
+      const route = findPath(grid, u, patient);
+      while (route.length > 1 && walkableLine(grid, u.x, u.z, route[1].x, route[1].z)) route.shift();
+      walk(w, u, route[0].x, route[0].z, SPEED.hold, UNIT_RADIUS);
+    }
+    u.path = [];
+  } else if (!arrived && !holdToShoot) {
     if (!u.path.length) u.path = findPath(grid, u, u.slot);
     while (u.path.length > 1 && walkableLine(grid, u.x, u.z, u.path[1].x, u.path[1].z)) u.path.shift();
     const next = u.path[0];
@@ -85,13 +125,15 @@ export function soldierAI(w: World, grid: Grid, u: Unit): void {
   }
 }
 
-const fields = new WeakMap<World, Float32Array>();
+// Only a cache: it is always rebuilt from w.scent, so a saved and reloaded world behaves the same.
+const fields = new WeakMap<World, { from: World['scent']; cells: Float32Array }>();
 
 export function zombiesAI(w: World, grid: Grid): void {
   const living = w.units.filter((u) => u.alive);
   if (!living.length) return;
   let field = fields.get(w);
-  if (!field || w.tick % 10 === 0) fields.set(w, (field = distanceField(grid, living)));
+  if (w.tick % 10 === 0 || !w.scent.length) w.scent = living.map((u) => ({ x: u.x, z: u.z }));
+  if (!field || field.from !== w.scent) fields.set(w, (field = { from: w.scent, cells: distanceField(grid, w.scent) }));
 
   for (const z of w.zombies) {
     if (!z.alive) continue;
@@ -111,11 +153,12 @@ export function zombiesAI(w: World, grid: Grid): void {
       if (z.attackCooldown === 0 && prey.alive) {
         z.attackCooldown = BITE_DELAY;
         w.events.push({ tick: w.tick, type: 'bite', id: prey.id, by: z.id });
-        applyDamage(w, prey.id, BITE_DAMAGE, z.id);
+        const covered = !clearBetween(w, z.x, z.z, prey.x, prey.z, 0.9);
+        applyDamage(w, prey.id, covered ? BITE_OVER_COVER : BITE_EXPOSED, z.id);
       }
       continue;
     }
-    const goal = pd < 8 && walkableLine(grid, z.x, z.z, prey.x, prey.z) ? prey : downhill(grid, field, z.x, z.z);
+    const goal = pd < 8 && walkableLine(grid, z.x, z.z, prey.x, prey.z) ? prey : downhill(grid, field.cells, z.x, z.z);
     if (!goal) continue;
     z.yaw = yawTo(goal.x - z.x, goal.z - z.z);
     walk(w, z, goal.x, goal.z, z.speed, ZOMBIE_RADIUS);

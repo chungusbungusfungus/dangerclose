@@ -122,7 +122,7 @@ export function createHud(game: () => Game, restart: () => void) {
 
       set(alert, g.alert ? `${w.groups.find((gr) => gr.id === g.alert!.groupId)!.name}: we are being overrun! <button data-act="jump">J &nbsp;jump there</button>` : '');
 
-      set(health, first && u ? `<b>${u.name}</b>, ${u.role}, ${w.groups.find((gr) => gr.id === u.groupId)!.name}<br>Health ${u.health}${bar(u.health)}` : '');
+      set(health, first && u ? `<b>${u.name}</b>, ${u.role}, ${w.groups.find((gr) => gr.id === u.groupId)!.name}<br>Health ${u.health}${bar(u.health)}${u.role === 'medic' ? `Medical supplies ${u.supplies}: stand still beside the wounded` : ''}` : '');
       set(ammoBox, first && u ? `${WEAPONS[u.role].name} &nbsp;<b>${u.mag}</b> / ${u.reserve}${u.reloadTicks ? '<br>Reloading' : u.mag === 0 ? '<br>R to reload' : ''}` : '');
       set(hint, first
         ? `${locked ? '' : 'Click to grab the mouse, or drag / arrow keys to look.<br>'}WASD move, Shift run, click fire, R reload, Tab next soldier, 1-2 other group, F leave`

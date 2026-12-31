@@ -33,6 +33,9 @@ export function applyDamage(w: World, targetId: number, amount: number, byId: nu
     if (shooter) shooter.kills++;
   } else if (w.controlledId === targetId) {
     w.controlledId = null;
+    const dead = target as Unit;
+    dead.driver = 'ai';
+    dead.input = null;
   }
 }
 

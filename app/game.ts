@@ -1,6 +1,6 @@
 // Turns player actions into sim commands. No DOM and no graphics, so tests drive the game
 // through exactly the same calls the keyboard and mouse make.
-import { applyCommand, createWorld, step, DT, type Command, type OrderKind, type PlayerInput, type Scenario, type Unit, type World } from '../sim/index.ts';
+import { applyCommand, createWorld, direction, dist, raycast, step, yawTo, DT, EYE_HEIGHT, type Command, type OrderKind, type PlayerInput, type Scenario, type Unit, type World } from '../sim/index.ts';
 
 export type Mode = 'overseer' | 'first';
 export const LOOK_SPEED = 0.0024;   // radians per pixel of mouse travel
@@ -23,9 +23,9 @@ export class Game {
   readonly keys = new Set<string>();
   readonly log: { tick: number; cmd: Command }[] = [];
   private firing = false;
+  private clicked = false;   // a press shorter than one step still fires once
   private lastInput = '';
   private accumulator = 0;
-  private alertSeen = -1;
 
   constructor(seed = 1, scenario: Scenario = {}) {
     this.world = createWorld(seed, scenario);
@@ -75,23 +75,41 @@ export class Game {
   takeControl(unitId?: number): void {
     const u = unitId === undefined ? this.candidate(this.selectedGroup) : this.unit(unitId);
     if (!u || !u.alive) return;
+    if (this.mode === 'first' && u.id === this.world.controlledId) return;
     this.send({ type: 'takeControl', unitId: u.id });
     this.mode = 'first';
     this.speed = 'normal';
     this.selectedGroup = u.groupId;
     this.selectedUnit = u.id;
-    this.look = { yaw: u.yaw, pitch: u.pitch };
-    this.firing = false;
+    this.look = this.viewOf(u);
+    this.firing = this.clicked = false;
     this.lastInput = '';
     this.deathNotice = null;
     if (this.alert?.groupId === u.groupId) this.alert = null;
+  }
+
+  /** Where to look on arriving: at what the soldier is aiming at, else the nearest zombie in sight. */
+  private viewOf(u: Unit): { yaw: number; pitch: number } {
+    const w = this.world;
+    const aimed = w.zombies.find((z) => z.id === u.targetId && z.alive);
+    if (aimed) return { yaw: u.yaw, pitch: u.pitch };
+    const seen = w.zombies
+      .filter((z) => z.alive && dist(u.x, u.z, z.x, z.z) < 60)
+      .sort((a, b) => dist(u.x, u.z, a.x, a.z) - dist(u.x, u.z, b.x, b.z))
+      .find((z) => {
+        const yaw = yawTo(z.x - u.x, z.z - u.z);
+        const pitch = Math.atan2(1.2 - EYE_HEIGHT, dist(u.x, u.z, z.x, z.z));
+        const hit = raycast(w, [u.x, EYE_HEIGHT, u.z], direction(yaw, pitch), 70, u.id).hit;
+        return hit.kind === 'zombie';
+      });
+    return seen ? { yaw: yawTo(seen.x - u.x, seen.z - u.z), pitch: 0 } : { yaw: u.yaw, pitch: u.pitch };
   }
 
   leave(): void {
     if (this.mode !== 'first') return;
     this.send({ type: 'release' });
     this.mode = 'overseer';
-    this.firing = false;
+    this.firing = this.clicked = false;
     this.focusRequest++;
   }
 
@@ -108,6 +126,7 @@ export class Game {
     if (!this.alert) return;
     const id = this.alert.groupId;
     this.alert = null;
+    if (!this.members(id).some((u) => u.alive)) return;
     this.selectGroup(id);
     if (this.mode === 'first') this.takeControl();
   }
@@ -135,9 +154,12 @@ export class Game {
   }
 
   keyUp(code: string): void { this.keys.delete(code); }
-  releaseAll(): void { this.keys.clear(); this.firing = false; }
+  releaseAll(): void { this.keys.clear(); this.firing = this.clicked = false; }
 
-  setFiring(down: boolean): void { this.firing = down && this.mode === 'first'; }
+  setFiring(down: boolean): void {
+    this.firing = down && this.mode === 'first';
+    if (this.firing) this.clicked = true;
+  }
 
   mouseLook(dx: number, dy: number): void {
     if (this.mode !== 'first') return;
@@ -156,7 +178,7 @@ export class Game {
       moveZ: -Math.cos(yaw) * ahead - Math.sin(yaw) * side,
       run: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
       yaw, pitch,
-      fire: this.firing,
+      fire: this.firing || this.clicked,
     };
     const key = JSON.stringify(input);
     if (key === this.lastInput) return;
@@ -167,19 +189,22 @@ export class Game {
   /** One sim step. */
   tick(): void {
     this.sendInput();
+    this.clicked = false;
     const driven = this.controlled;
     step(this.world);
     if (this.mode === 'first' && driven && !driven.alive) {
       // Killed while driving: the camera goes back up.
       this.mode = 'overseer';
-      this.firing = false;
+      this.firing = this.clicked = false;
+      // Whatever was held to move the soldier must not now drive the camera off the spot.
+      this.keys.clear();
       this.selectedUnit = null;
       this.deathNotice = { name: driven.name, tick: this.world.tick };
       this.focusRequest++;
     }
     for (const e of this.world.events) {
-      if (e.type !== 'overrun' || e.tick <= this.alertSeen) continue;
-      this.alertSeen = e.tick;
+      // Only this step's calls: two groups can call on the same step.
+      if (e.type !== 'overrun' || e.tick !== this.world.tick) continue;
       const inIt = this.mode === 'first' && this.controlled?.groupId === e.groupId;
       if (!inIt) this.alert = { groupId: e.groupId, tick: e.tick };
     }
