@@ -3,7 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
-const server = await createServer({ server: { port: 0 }, logLevel: 'error' });
+// No reload or file watching: an edit elsewhere must not restart a picture halfway.
+const server = await createServer({ server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
 await server.listen();
 const base = server.resolvedUrls!.local[0];
 const browser = await chromium.launch({
