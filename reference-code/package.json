@@ -1,0 +1,7 @@
+{
+  "name": "danger-close-mockup-scenes",
+  "private": true,
+  "scripts": { "build": "esbuild mockup-scenes.js --bundle --outfile=bundle.js" },
+  "dependencies": { "three": "0.170.0" },
+  "devDependencies": { "esbuild": "^0.25.0" }
+}
