@@ -1,0 +1,39 @@
+import { createRenderer, backendName } from './renderer.ts';
+import { createPerfDisplay } from '../ui/perf.ts';
+import { lookShots } from '../lookcheck/shots.ts';
+
+declare global { interface Window { __ready?: boolean; __error?: string } }
+
+async function runShot(id: string) {
+  const shot = lookShots.find((s) => s.id === id);
+  if (!shot) throw new Error(`no look shot "${id}"`);
+  const renderer = await createRenderer(innerWidth, innerHeight, devicePixelRatio);
+  document.body.appendChild(renderer.domElement);
+  const built = await shot.build(renderer, innerWidth, innerHeight);
+  const draw = built.render ?? (() => renderer.render(built.scene, built.camera));
+  // A few frames so shadows, textures and any temporal effect settle.
+  for (let i = 0; i < 4; i++) {
+    await draw();
+    await new Promise((r) => requestAnimationFrame(r));
+  }
+}
+
+async function main() {
+  const params = new URLSearchParams(location.search);
+  const shot = params.get('shot');
+  if (shot === '__list') return; // tools/shots.ts reads the registry from this blank page
+  if (shot) {
+    await runShot(shot);
+    window.__ready = true;
+    return;
+  }
+  const renderer = await createRenderer(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+  createPerfDisplay(renderer, backendName(renderer));
+  window.__ready = true;
+}
+
+main().catch((err) => {
+  window.__error = String(err?.stack ?? err);
+  console.error(err);
+});

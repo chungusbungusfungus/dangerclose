@@ -1,4 +1,6 @@
 node_modules/
-bundle.js
 dist/
-.DS_Store
+*.tsbuildinfo
+.cache/
+# Raw downloads and Mixamo sources never go in the repo
+assets-raw/
