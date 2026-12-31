@@ -1,6 +1,7 @@
 // The modular building kit, placed by name.
-import { Color, Group, InstancedMesh, Mesh, Object3D, Vector3, type BufferGeometry } from 'three/webgpu';
+import { BufferAttribute, Color, Group, InstancedMesh, Mesh, Object3D, Vector3, type BufferGeometry } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { buildingMaterials, burlapMaterial } from './materials.ts';
 import type { TimeOfDay } from '../effects/lighting.ts';
 
@@ -15,9 +16,13 @@ const sets = new Map<string, ReturnType<typeof buildingMaterials>>();
  */
 export async function loadBuilding(name: BuildingName, time: TimeOfDay, brickTint?: number): Promise<Group> {
   if (!models.has(name)) models.set(name, loader.loadAsync(`./assets/buildings/${name}.glb`));
-  const key_ = `${time}:${brickTint}`;
-  if (!sets.has(key_)) sets.set(key_, buildingMaterials(time, brickTint));
-  const [gltf, materials] = await Promise.all([models.get(name)!, sets.get(key_)!]);
+  const set = (tint?: number) => {
+    const key = `${time}:${tint}`;
+    if (!sets.has(key)) sets.set(key, buildingMaterials(time, tint));
+    return sets.get(key)!;
+  };
+  // only the brick takes the tint: every other surface is shared by all buildings, so they can be drawn together
+  const [gltf, plain, tinted] = await Promise.all([models.get(name)!, set(), set(brickTint)]);
   gltf.scene.traverse((o) => {
     const m = o as Mesh;
     if (m.isMesh) m.userData.surface ??= (m.material as { name: string }).name;
@@ -27,7 +32,7 @@ export async function loadBuilding(name: BuildingName, time: TimeOfDay, brickTin
     const m = o as Mesh;
     if (!m.isMesh) return;
     const key = m.userData.surface as string;
-    const material = materials[key];
+    const material = (key.startsWith('brick') ? tinted : plain)[key];
     if (!material) throw new Error(`building ${name}: no material "${key}"`);
     m.material = material;
     const see = /^(glass|streaks|grime|graffiti|ghostsign|scorch)/.test(key);
@@ -51,7 +56,16 @@ export function random(seed: number) {
 export async function sandbagWall(a: Vector3, b: Vector3, courses = 6, seed = 1): Promise<Group> {
   const [gltf, material] = await Promise.all([loader.loadAsync('./assets/buildings/sandbags.glb'), burlapMaterial()]);
   const shapes: BufferGeometry[] = [];
-  gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) shapes.push((o as Mesh).geometry); });
+  await MeshoptSimplifier.ready;
+  // some 10,000 triangles a sack is more than the weave needs: a few hundred sacks are drawn once per pass
+  gltf.scene.traverse((o) => {
+    if (!(o as Mesh).isMesh) return;
+    const g = (o as Mesh).geometry;
+    const index = Uint32Array.from(g.index!.array);
+    const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, 3, Math.floor(index.length * 0.4 / 3) * 3, 0.004);
+    g.setIndex(new BufferAttribute(out, 1));
+    shapes.push(g);
+  });
   const rnd = random(seed);
   const along = b.clone().sub(a);
   const length = along.length();
@@ -100,7 +114,7 @@ export async function sandbagWall(a: Vector3, b: Vector3, courses = 6, seed = 1)
       mesh.setColorAt(i, tint.set(shades[Math.floor(rnd() * shades.length)]));
     });
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
+    mesh.computeBoundingSphere();
     group.add(mesh);
   });
   return group;

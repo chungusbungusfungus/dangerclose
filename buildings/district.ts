@@ -3,6 +3,7 @@ import { Group, Vector3 } from 'three/webgpu';
 import { loadBuilding, type BuildingName } from './index.ts';
 import { createStreet, lampPost } from './street.ts';
 import { dressStreet } from './props.ts';
+import { mergeStatic } from './merge.ts';
 import type { TimeOfDay } from '../effects/lighting.ts';
 
 export interface District {
@@ -71,5 +72,5 @@ export async function createDistrict(time: TimeOfDay): Promise<District> {
     group.add(lamp.group);
     lamps.push(lamp.head.clone().applyAxisAngle(new Vector3(0, 1, 0), turn).add(lamp.group.position));
   }
-  return { group, lamps };
+  return { group: mergeStatic(group), lamps };
 }

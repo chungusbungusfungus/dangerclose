@@ -213,7 +213,11 @@ export function dress(mesh: SkinnedMesh) {
     else if (/hair/.test(name)) m = hair(src);
     else if (/uniform|clothes/.test(name)) m = cloth(src, { fuzz: 0.18, rough: 1.05, weave: 0.09, dusty: 1 });
     else if (/cordura|webbing|pouch|helmet_cover/.test(name)) m = cloth(src, { fuzz: 0.12, rough: 0.82, weave: 0.14, fuzzRough: 0.45, dusty: 1 });
-    else if (/glove|gear_pad/.test(name)) m = cloth(src, { fuzz: 0.08, rough: 0.8, weave: 0.1, dusty: 0.6 });
+    else if (/glove|gear_pad/.test(name)) {
+      m = cloth(src, { fuzz: 0.08, rough: 0.8, weave: 0.1, dusty: 0.6 });
+      // the player's own gloves sit in the shade of the rifle: lifted a little so the fingers can be told apart
+      if (name.startsWith('arms')) (m as MeshPhysicalNodeMaterial).color.multiplyScalar(1.9);
+    }
     else if (/boots|shoes/.test(name)) m = leather(src);
     else if (/gear_metal/.test(name)) m = hard(src, [0.16, 0.15, 0.13], 0.36);
     else if (/gear_polymer/.test(name)) m = hard(src, [0.033, 0.034, 0.03], 0.46);

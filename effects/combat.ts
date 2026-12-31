@@ -10,6 +10,7 @@ import {
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { random } from '../buildings/index.ts';
+import { mergeStatic } from '../buildings/merge.ts';
 import { lightAt, lightColourAt, lightCount } from './lights.ts';
 import { quality } from './quality.ts';
 
@@ -282,12 +283,17 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
     const h = size * (0.12 + rnd() * 0.22);
     card(i + 2, spot(size * 0.9, size * 0.7).add(new Vector3(0, size * (1.0 + rnd() * 0.8), 0)), h * 0.6, h, 0.35 + rnd() * 0.5, (rnd() - 0.5) * 1.4, NormalBlending);
   }
+  const embers = new Group();
   for (let i = 0; i < 70; i++) {
     const t = rnd();
     const from = spot(size * (1 + t * 2.4), size * (1 + t * 2)).add(new Vector3(t * t * size * 0.8, size * (0.5 + t * 3.8), 0));
     const way = new Vector3((rnd() - 0.3) * 0.7, 1, (rnd() - 0.5) * 0.7).normalize();
-    g.add(tracer(from, from.clone().addScaledVector(way, size * (0.025 + rnd() * 0.06)), size * 0.007 * (1 - t * 0.5)));
+    embers.add(tracer(from, from.clone().addScaledVector(way, size * (0.025 + rnd() * 0.06)), size * 0.007 * (1 - t * 0.5)));
   }
+  // each streak is a core inside a glow: lay them side by side so the two kinds merge into two draws
+  embers.updateMatrixWorld(true);
+  for (const core of [...embers.children]) for (const glow of [...core.children]) embers.attach(glow);
+  g.add(mergeStatic(embers));
   // the body of the blaze glowing through the tongues
   g.add(halo(at.clone().add(new Vector3(0, size * 0.45, 0)), size * 2.0, 0xffa03a, 0.3));
   g.add(halo(at.clone().add(new Vector3(0, size * 0.7, 0)), size * 3.5, 0xff6a18, 0.07));
@@ -308,16 +314,27 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
   return g;
 }
 
-export function tracer(from: Vector3, to: Vector3, width = 0.008): Mesh {
-  const d = to.clone().sub(from);
-  const length = d.length();
-  const streak = (radius: number, colour: number[], strength: number, falloff: number) => {
-    const m = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
+const streaks = new Map<string, MeshBasicNodeMaterial>();
+
+/** One material for every streak of a kind, so many of them can be drawn as one. */
+function streakMaterial(colour: number[], strength: number, falloff: number) {
+  const key = `${colour}:${strength}:${falloff}`;
+  let m = streaks.get(key);
+  if (!m) {
+    m = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
     m.colorNode = vec3(colour[0], colour[1], colour[2]) as Node<'vec3'>;
     // bright at the head, fading to nothing along the tail
     m.opacityNode = uv().y.pow(falloff).mul(strength);
-    return new Mesh(new CylinderGeometry(radius, radius * 0.08, length, 6, 1, true), m);
-  };
+    streaks.set(key, m);
+  }
+  return m;
+}
+
+export function tracer(from: Vector3, to: Vector3, width = 0.008): Mesh {
+  const d = to.clone().sub(from);
+  const length = d.length();
+  const streak = (radius: number, colour: number[], strength: number, falloff: number) =>
+    new Mesh(new CylinderGeometry(radius, radius * 0.08, length, 6, 1, true), streakMaterial(colour, strength, falloff));
   const mesh = streak(width * 0.8, [10, 6, 2.4], 1, 2.2);
   mesh.add(streak(width * 2.4, [3, 1.1, 0.25], 0.12, 3));
   mesh.position.copy(from).addScaledVector(d, 0.5);

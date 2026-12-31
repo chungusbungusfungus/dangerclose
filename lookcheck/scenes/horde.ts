@@ -1,15 +1,22 @@
 // The crowd of the mockup-5 view: fifty-odd dead bunched mid-street and the ones already put down.
 import { Color, Euler, Group, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
 import { random } from '../../buildings/index.ts';
-import { bake, bakeCharacter, instances, standing, thin, type Baked, type Placement } from '../../characters/crowd.ts';
+import { bake, bakeCharacter, instances, standing, thin, type Baked, type Detail, type Placement } from '../../characters/crowd.ts';
 import { loadCharacter } from '../../characters/load.ts';
 import { bloodPool, contactShadows, type Contact } from '../../effects/contact.ts';
 
 const NAMES = ['zombie', 'zombie_b', 'zombie_c', 'zombie_d', 'zombie_e', 'zombie_f', 'zombie_g', 'zombie_h'] as const;
 const POSES = ['lurch', 'reach'] as const;
 const CLOTHES = [0xffffff, 0xb9c2d0, 0xd2c3ab, 0x9aa394, 0xc8a9a0, 0x8d8f96];
-/** Beyond this from the camera the lighter models are used. */
-const NEAR = 14;
+/**
+ * Detail by distance from the camera. At 9 m, where the mob starts, a head is about 25 pixels tall in a
+ * 1080p picture; past 14 m, half that.
+ */
+const LEVELS: (Detail & { within: number })[] = [
+  { within: 12, keep: 0.4, error: 0.004, strands: 3, face: true },
+  { within: 19, keep: 0.22, error: 0.01, strands: 5, face: false },
+  { within: Infinity, keep: 0.12, error: 0.02, strands: 7, face: false },
+];
 /** Things standing in the street that nobody can walk through: x, z, radius. */
 const IN_THE_WAY: [number, number, number][] = [[-3.6, -6.1, 1.0], [4.1, -6.4, 1.0], [-3.9, -13.5, 2.0]];
 
@@ -82,18 +89,17 @@ export async function horde(eye: Vector3, count = 52): Promise<Group> {
 
   const spots = places(count, rnd);
   const who = cast(spots, eye);
-  const batches = new Map<string, { name: string; pose: string; far: boolean; placed: Placement[]; at: { x: number; z: number; turn: number; scale: number }[] }>();
+  const batches = new Map<string, { name: string; pose: string; level: number; placed: Placement[]; at: { x: number; z: number; turn: number; scale: number }[] }>();
   spots.forEach(([x, z], i) => {
     const name = NAMES[who[i]];
     const pose = POSES[rnd() < 0.55 ? 0 : 1];
-    const far = eye.z - z > NEAR;
-    const key = `${name}:${pose}:${far}`;
-    if (!batches.has(key)) batches.set(key, { name, pose, far, placed: [], at: [] });
+    const level = LEVELS.findIndex((l) => eye.z - z < l.within);
+    const key = `${name}:${pose}:${level}`;
+    if (!batches.has(key)) batches.set(key, { name, pose, level, placed: [], at: [] });
     batches.get(key)!.at.push({ x, z, turn: (rnd() - 0.5) * 0.9, scale: 0.92 + rnd() * 0.14 });
   });
   for (const batch of batches.values()) {
-    let baked = await bakeCharacter(batch.name, batch.pose);
-    if (batch.far) baked = await thin(baked, 0.22);
+    const baked = await thin(await bakeCharacter(batch.name, batch.pose), LEVELS[batch.level]);
     for (const { x, z, turn, scale } of batch.at) {
       batch.placed.push({ matrix: standing(baked, x, z, turn, scale), clothes: new Color(CLOTHES[Math.floor(rnd() * CLOTHES.length)]) });
       contacts.push({ x, z, width: 0.95, length: 0.85, strength: 0.42 });
@@ -112,7 +118,8 @@ export async function horde(eye: Vector3, count = 52): Promise<Group> {
   ];
   const whose = cast(bodies.map(([x, z]) => [x, z]), eye);
   for (const [i, [x, z, yaw, up]] of bodies.entries()) {
-    const baked = await thin(await fallen(NAMES[whose[i]], rnd), 0.35);
+    // flat on the road and near the line: the finest level
+    const baked = await thin(await fallen(NAMES[whose[i]], rnd), LEVELS[0]);
     const lay = new Matrix4().makeRotationFromEuler(new Euler(-up * Math.PI / 2, yaw, 0, 'YXZ'));
     // Rest it on its bulk, not on its lowest point: one toe, nose or knuckle would hold the whole body off
     // the road, so those are let into it instead.

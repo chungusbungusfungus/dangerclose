@@ -33,7 +33,8 @@ async function viewModel(eye: Vector3, pose: 'hip' | 'fire') {
 async function shooting(scene: Scene, rifle: Awaited<ReturnType<typeof loadRifle>>) {
   const muzzle = rifle.muzzle.getWorldPosition(new Vector3());
   const aim = new Vector3(0, 0, 1).transformDirection(rifle.group.matrixWorld);
-  scene.add(muzzleFlash(muzzle, aim, 0.29, 2, 2.4));
+  // a little proud of the brake, or the barrel end hides the white heart of it from the man behind
+  scene.add(muzzleFlash(muzzle.clone().addScaledVector(aim, 0.045).add(new Vector3(0, 0.018, 0)), aim, 0.4, 2, 2.4));
   // the round before this one, already on its way
   scene.add(tracer(muzzle.clone().addScaledVector(aim, 3), muzzle.clone().addScaledVector(aim, 16), 0.012));
   const port = rifle.eject.getWorldPosition(new Vector3());

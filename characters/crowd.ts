@@ -67,14 +67,58 @@ export function bake(character: Character): Baked {
   return { parts, feet, floor };
 }
 
+/**
+ * Loose hair is made of thousands of separate strands, each the same ten vertices (tools/art/zombie.py).
+ * Far off they are far thinner than a pixel, so every `keep`th one is drawn, that much wider, in two
+ * segments instead of four: the same cover on screen.
+ */
+function fewerStrands(g: BufferGeometry, keep: number): BufferGeometry {
+  const VERTS = 10, strands = g.attributes.position.count / VERTS;
+  if (!Number.isInteger(strands)) return g;
+  const source = g.attributes.position;
+  const position = Float32Array.from(source.array as Float32Array);
+  const index: number[] = [];
+  const a = new Vector3(), b = new Vector3(), mid = new Vector3();
+  for (let s = 0; s < strands; s += keep) {
+    const at = s * VERTS;
+    for (let pair = at; pair < at + VERTS; pair += 2) {
+      a.fromBufferAttribute(source, pair);
+      b.fromBufferAttribute(source, pair + 1);
+      mid.addVectors(a, b).multiplyScalar(0.5);
+      a.sub(mid).multiplyScalar(keep).add(mid).toArray(position, pair * 3);
+      b.sub(mid).multiplyScalar(keep).add(mid).toArray(position, (pair + 1) * 3);
+    }
+    for (const q of [at, at + 4]) index.push(q, q + 1, q + 5, q, q + 5, q + 4);
+  }
+  const out = new BufferGeometry();
+  for (const name in g.attributes) out.setAttribute(name, g.attributes[name]);
+  out.setAttribute('position', new BufferAttribute(position, 3));
+  out.setIndex(index);
+  out.boundingSphere = g.boundingSphere;
+  return out;
+}
+
+export interface Detail {
+  /** Share of the triangles to aim for. */
+  keep: number;
+  /** How far the surface may move, as a share of the body's size. */
+  error: number;
+  /** One strand of loose hair in this many is drawn. */
+  strands: number;
+  /** Keep the teeth, tongue, lashes and clear domes of the eyes. */
+  face: boolean;
+}
+
 /** The distance version: fewer triangles, and without the things inside a face that no one can see from there. */
-export async function thin(baked: Baked, keep = 0.3): Promise<Baked> {
+export async function thin(baked: Baked, detail: Detail): Promise<Baked> {
   await MeshoptSimplifier.ready;
-  const parts = baked.parts.filter((p) => !/teeth|tongue|lashes|cornea/.test(p.material.name)).map((p) => {
+  const seen = baked.parts.filter((p) => detail.face || !/teeth|tongue|lashes|cornea|brows/.test(p.material.name));
+  const parts = seen.map((p) => {
     const g = p.geometry;
+    if (/hair_strands/.test(p.material.name)) return { ...p, geometry: fewerStrands(g, detail.strands) };
     const index = Uint32Array.from(g.index!.array);
-    const target = Math.floor((index.length * keep) / 3) * 3;
-    const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, 3, target, 0.02);
+    const target = Math.floor((index.length * detail.keep) / 3) * 3;
+    const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, 3, target, detail.error);
     const geometry = new BufferGeometry();
     for (const name in g.attributes) geometry.setAttribute(name, g.attributes[name]);
     geometry.setIndex(new BufferAttribute(out, 1));
@@ -109,7 +153,8 @@ export function instances(baked: Baked, placed: Placement[]): Group {
     mesh.castShadow = part.castShadow;
     mesh.receiveShadow = true;
     mesh.renderOrder = part.renderOrder;
-    mesh.frustumCulled = false;
+    // bounds that cover every placement, so a shadow cascade that cannot reach them skips the whole lot
+    mesh.computeBoundingSphere();
     g.add(mesh);
   }
   return g;

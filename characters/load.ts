@@ -47,6 +47,8 @@ export async function loadCharacter(name: string): Promise<Character> {
       mesh.frustumCulled = false;
       const mat = (mesh as Mesh).material as MeshStandardMaterial;
       if (mat.transparent) { mat.depthWrite = false; mesh.castShadow = false; mesh.renderOrder = 2; }
+      // too small or too deep inside the head to shadow anything: not worth drawing again for every cascade
+      if (/_eye$|cornea|teeth|tongue|brows|lashes/.test(mat.name)) mesh.castShadow = false;
       if (/hair/.test(mat.name)) { mat.alphaTest = 0.4; mat.alphaToCoverage = true; }
       if (/brows|lashes/.test(mat.name)) mat.alphaTest = 0.02;
       for (const map of [mat.map, mat.normalMap, mat.roughnessMap]) if (map) map.anisotropy = 8;
