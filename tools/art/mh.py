@@ -35,8 +35,95 @@ def read_glb(path):
     return attrs, read(prim['indices']).ravel().astype(np.int64)
 
 
+KINDS = ('clothes', 'eyes', 'eyebrows', 'eyelashes', 'teeth', 'tongue', 'hair')
+
+
+def read_mhmat(path):
+    out = {}
+    for line in path.read_text(errors='replace').splitlines():
+        key, _, value = line.strip().partition(' ')
+        if key.endswith('Texture'):
+            out[key] = value.strip()
+    return out
+
+
+class Official:
+    """The official MakeHuman asset packs, unzipped side by side: <packs>/<pack>/<kind>/<name>/."""
+
+    def __init__(self, packs):
+        self.dirs = {}
+        for mhclo in sorted(Path(packs).glob('*/*/*/*.mhclo')):
+            kind = mhclo.parent.parent.name
+            if kind in KINDS:
+                self.dirs.setdefault(f'{kind}-{mhclo.parent.name}', mhclo)
+        self.skins = {d.name: d for d in Path(packs).glob('*/skins/*') if d.is_dir()}
+        self.eyes = {f.name[:-8]: f for f in Path(packs).glob('*/eyes/materials/*_eye.png')}
+
+    def meta(self, full_id):
+        path = self.dirs[full_id]
+        meta = {'kind': full_id.split('-', 1)[0], 'path': path, 'scale': {}, 'refs': [], 'refw': [], 'offs': [],
+                'deleteVerts': []}
+        mode = None
+        for line in path.read_text(errors='replace').splitlines():
+            t = line.split()
+            if not t or t[0].startswith('#'):
+                continue
+            if t[0] in ('x_scale', 'y_scale', 'z_scale'):
+                meta['scale']['xyz'.index(t[0][0])] = (int(t[1]), int(t[2]), float(t[3]))
+            elif t[0] == 'obj_file':
+                meta['obj'] = path.parent / t[1]
+            elif t[0] == 'material':
+                mat = read_mhmat(path.parent / t[1])
+                meta['texture'] = path.parent / mat['diffuseTexture'] if 'diffuseTexture' in mat else None
+                meta['normal'] = path.parent / mat['normalmapTexture'] if 'normalmapTexture' in mat else None
+            elif t[0] in ('verts', 'delete_verts'):
+                mode = t[0]
+            elif mode == 'verts' and len(t) in (1, 9):
+                if len(t) == 1:
+                    meta['refs'].append([int(t[0])] * 3)
+                    meta['refw'].append([1.0, 0.0, 0.0])
+                    meta['offs'].append([0.0, 0.0, 0.0])
+                else:
+                    meta['refs'].append([int(v) for v in t[:3]])
+                    meta['refw'].append([float(v) for v in t[3:6]])
+                    meta['offs'].append([float(v) for v in t[6:]])
+            elif mode == 'delete_verts':
+                i = 0
+                while i < len(t):
+                    lo = hi = int(t[i])
+                    if i + 2 < len(t) and t[i + 1] == '-':
+                        hi = int(t[i + 2])
+                        i += 2
+                    meta['deleteVerts'].append((lo, hi))
+                    i += 1
+        return meta
+
+    @staticmethod
+    def mesh(obj):
+        """(source vertex per split vertex, uv, triangles) of an OBJ, one vertex per position and uv pair."""
+        vt, seen, verts, uvs, tris = [], {}, [], [], []
+        for line in obj.read_text(errors='replace').splitlines():
+            t = line.split()
+            if not t:
+                continue
+            if t[0] == 'vt':
+                vt.append((float(t[1]), 1 - float(t[2])))
+            elif t[0] == 'f':
+                face = []
+                for corner in t[1:]:
+                    v, u = (int(x) - 1 for x in corner.split('/')[:2])
+                    if (v, u) not in seen:
+                        seen[v, u] = len(verts)
+                        verts.append(v)
+                        uvs.append(vt[u])
+                    face.append(seen[v, u])
+                tris += [(face[0], face[i], face[i + 1]) for i in range(1, len(face) - 1)]
+        return np.array(verts), np.array(uvs, np.float32), np.array(tris, np.int64)
+
+
 class Package:
-    def __init__(self, root):
+    def __init__(self, root, packs=None):
+        self.official = Official(packs) if packs else None
         self.root = Path(root)
         self.man = json.loads((self.root / 'manifest.json').read_text())
         sh = self.man['shapes']
@@ -93,12 +180,46 @@ class Package:
 
     def proxy(self, full_id, P):
         """Fitted clothing/eyes/hair: (positions, uv, triangles, joints, weights, meta)."""
-        meta = next(p for p in self.man['proxies'] if f"{p['kind']}-{p['id']}" == full_id)
+        if self.official and full_id in self.official.dirs:
+            return self.official_proxy(full_id, P)
+        meta = self.meta(full_id)
         a, index = read_glb(self.root / meta['file'])
         refs, refw, offs = a['_REFS'].astype(np.int64), a['_REFW'], a['_OFFS']
         s = np.array([abs(P[i, k] - P[j, k]) / d for k, (i, j, d) in enumerate(meta['scale'])])
         pos = (P[refs] * refw[:, :, None]).sum(1) + offs * s
         return pos, a['TEXCOORD_0'], index.reshape(-1, 3), a['_JOINTS'], a['_WEIGHTS'], meta
+
+    def meta(self, full_id):
+        if self.official and full_id in self.official.dirs:
+            return self.official.meta(full_id)
+        return next(p for p in self.man['proxies'] if f"{p['kind']}-{p['id']}" == full_id)
+
+    def official_proxy(self, full_id, P):
+        meta = self.official.meta(full_id)
+        refs, refw = np.array(meta['refs']), np.array(meta['refw'])
+        # offsets are relative to a reference length on the base mesh, so this is unit-free
+        s = np.array([abs(P[i, k] - P[j, k]) / d for k, (i, j, d) in sorted(meta['scale'].items())])
+        fitted = (P[refs] * refw[:, :, None]).sum(1) + np.array(meta['offs']) * s
+        source, uv, tris = self.official.mesh(meta['obj'])
+        # skin weights: blended from the body vertices each point hangs on, else from the nearest one
+        a = self.body_attrs
+        mhi = a['_MH'].ravel().astype(np.int64)
+        dense = np.zeros((self.N, len(self.bones)), np.float32)
+        ja = a['JOINTS_0'].astype(np.int64)
+        for k in range(4):
+            np.add.at(dense, (mhi, ja[:, k]), a['WEIGHTS_0'][:, k])
+        dense /= np.maximum(dense.sum(1, keepdims=True), 1e-6)
+        w = (dense[refs] * np.abs(refw)[:, :, None]).sum(1)
+        loose = np.flatnonzero(w.sum(1) < 0.6 * np.abs(refw).sum(1))
+        body = np.unique(mhi)
+        for start in range(0, len(loose), 512):
+            part = loose[start:start + 512]
+            near = ((fitted[part][:, None] - P[body][None]) ** 2).sum(-1).argmin(1)
+            w[part] = dense[body[near]]
+        joints = np.argsort(-w, 1)[:, :4]
+        weights = np.take_along_axis(w, joints, 1)
+        weights /= np.maximum(weights.sum(1, keepdims=True), 1e-6)
+        return fitted[source], uv, tris, joints[source], weights[source], meta
 
     def body(self, P, worn=()):
         """The skin mesh, with faces hidden under the worn proxies removed."""
@@ -106,7 +227,7 @@ class Package:
         mh = a['_MH'].ravel().astype(np.int64)
         hidden = np.zeros(self.N, bool)
         for full_id in worn:
-            meta = next(p for p in self.man['proxies'] if f"{p['kind']}-{p['id']}" == full_id)
+            meta = self.meta(full_id)
             for lo, hi in meta.get('deleteVerts', []):
                 hidden[lo:hi + 1] = True
         tris = self.body_index.reshape(-1, 3)

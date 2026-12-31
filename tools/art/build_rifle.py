@@ -1,4 +1,4 @@
-"""The VK-7 "Warden" carbine: an original, fictional design, built by script.
+"""The VH-7 "Kestrelane" carbine: an original, fictional design, built by script.
 
     python tools/art/build_rifle.py public/assets
 
@@ -50,7 +50,7 @@ def surface_set(name, colour, rough, metal, edge=None, grain=0.05, scratch=0.5, 
     if edge is None:
         return (base, None)
     # worn edges: the finish has rubbed through in patches
-    patch = tex.smooth(0.58, 0.72, tex.tile_fbm(size, 40, 4, seed + 9))
+    patch = tex.smooth(0.45, 0.85, tex.tile_fbm(size, 24, 4, seed + 9)) * 0.55
     ec = tex.mix(col, edge, patch)
     e, er = TMP / f'{name}_edge.jpg', TMP / f'{name}_edge_r.jpg'
     tex.save(e, ec, 90)
@@ -59,7 +59,7 @@ def surface_set(name, colour, rough, metal, edge=None, grain=0.05, scratch=0.5, 
 
 
 bl.reset()
-ANOD = surface_set('anodised', (0.19, 0.19, 0.18), 0.40, 0.6, edge=(0.55, 0.52, 0.47), seed=3)
+ANOD = surface_set('anodised', (0.19, 0.19, 0.18), 0.40, 0.6, edge=(0.42, 0.40, 0.36), seed=3)
 FURN = surface_set('furniture', (0.34, 0.285, 0.19), 0.58, 0.05, edge=(0.48, 0.42, 0.30), seed=13, stipple=0.35)
 STEEL = surface_set('steel', (0.17, 0.16, 0.15), 0.34, 0.9, edge=(0.5, 0.47, 0.42), seed=23, scratch=1.0)
 RUBBER = surface_set('rubber', (0.055, 0.052, 0.047), 0.85, 0.0, seed=33, stipple=0.6, scratch=0.15)
@@ -115,7 +115,7 @@ def lathe(name, f0, stations, mats, z=AXIS, x=0.0, sides=32, bev=0.0006, open_en
         bm.faces.new(rings[0])
         bm.faces.new(rings[-1][::-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    return finish(bl.from_bm(name, bm, smooth=True), mats, bev, 2)
+    return finish(bl.from_bm(name, bm, smooth=True), mats, bev, 1)
 
 
 def cut(target, cutter):
@@ -154,7 +154,7 @@ def screw(f, z, x, r=0.0036, mats=None):
 def pin(f, z, width, r=0.0045):
     for side in (-1, 1):
         o = bl.cylinder('pin', r, 0.0024, (side * (width / 2 + 0.0008), -f, z), 'X', seg=24)
-        finish(o, STEEL, 0.0005, 2)
+        finish(o, STEEL, 0.0005, 1)
         d = bl.cylinder('dimple', r * 0.45, 0.0006, (side * (width / 2 + 0.0021), -f, z), 'X', HOLE, 16)
         parts.append(d)
 
@@ -179,7 +179,7 @@ def rail(f0, f1, z, width=0.021):
 prism('lower', [(-0.075, 0.004), (-0.046, -0.002), (-0.018, 0.004), (0.036, 0.004), (0.040, -0.040), (0.047, -0.047),
                 (0.108, -0.047), (0.114, -0.040), (0.106, 0.012), (0.122, 0.020), (0.122, 0.040), (-0.075, 0.040)], 0.030, ANOD, 0.0022)
 prism('magwell_flare', [(0.036, -0.036), (0.041, -0.050), (0.112, -0.050), (0.116, -0.036)], 0.0345, ANOD, 0.0018)
-upper = prism('upper', [(-0.078, 0.040), (0.125, 0.040), (0.125, 0.076), (0.116, 0.086), (-0.070, 0.086), (-0.078, 0.078)], 0.036, ANOD, 0.0045, seg=3)
+upper = prism('upper', [(-0.086, 0.040), (0.125, 0.040), (0.125, 0.062), (0.092, 0.086), (-0.062, 0.086), (-0.086, 0.066)], 0.036, ANOD, 0.0045, seg=3)
 cut(upper, bl.box('port_cut', (0.012, 0.066, 0.022), (-0.020, -0.040, 0.060), HOLE))
 finish_bolt = lathe('bolt', 0.008, [(0, 0.0095), (0.07, 0.0095)], STEEL, z=0.060, x=-0.009)
 for k in range(5):
@@ -201,28 +201,29 @@ for k in range(4):
 rel = bl.cylinder('mag_release', 0.0068, 0.006, (-0.017, -0.040, 0.014), 'X', seg=24)
 finish(rel, STEEL, 0.001)
 prism('release_fence', [(0.026, 0.002), (0.056, 0.002), (0.056, 0.027), (0.050, 0.027), (0.048, 0.008), (0.026, 0.008)], 0.004, ANOD, 0.0012, x=-0.0165)
-# charging handle
-prism('charging', [(-0.092, 0.072), (-0.076, 0.072), (-0.076, 0.084), (-0.092, 0.084)], 0.052, ANOD, 0.0028)
-prism('charging_latch', [(-0.094, 0.073), (-0.082, 0.073), (-0.082, 0.083), (-0.094, 0.083)], 0.012, STEEL, 0.001, x=0.028)
+# charging knob, left side, in a track
+prism('charge_track', [(0.030, 0.064), (0.092, 0.064), (0.092, 0.071), (0.030, 0.071)], 0.002, (HOLE, None), 0.0003, x=0.0182)
+prism('charge_shoe', [(0.070, 0.062), (0.086, 0.062), (0.086, 0.074), (0.070, 0.074)], 0.005, STEEL, 0.001, x=0.0200)
+knob = bl.cylinder('charge_knob', 0.0058, 0.018, (0.0300, -0.078, 0.068), 'X', seg=20)
+finish(knob, STEEL, 0.0012)
 
-# ---- handguard: a slotted octagonal tube
-RR = math.radians(22.5)
-hg = lathe('handguard', 0.126, [(0, 0.0285), (0.004, 0.030), (0.262, 0.030), (0.272, 0.0265)], FURN, sides=8, rot=RR, open_ends=True, bev=0)
+# ---- handguard: a six-sided tube with raked slot pairs and round vents
+RR = math.radians(0)
+hg = lathe('handguard', 0.126, [(0, 0.0295), (0.004, 0.0315), (0.250, 0.0315), (0.272, 0.0270)], FURN, sides=6, rot=RR, open_ends=True, bev=0)
 m = hg.modifiers.new('wall', 'SOLIDIFY')
 m.thickness, m.offset = 0.0042, -1
 m.use_even_offset = True
 bl.apply_mods(hg)
-for k in range(4):
-    f = 0.162 + k * 0.060
-    c = slot(0.040, 0.0095)
-    c.location = (0, -f, AXIS)
-    cut(hg, c)
-    for ang in (45, -45):
-        c = slot(0.038, 0.0085)
-        c.rotation_euler = (0, math.radians(ang), 0)
-        c.location = (0, -(f + 0.004), AXIS - 0.0)
+for k in range(5):
+    f = 0.158 + k * 0.047
+    for ang in (30, 90, 150):
+        c = slot(0.030, 0.0065)
+        c.rotation_euler = (math.radians(32), math.radians(ang - 90), 0) if ang != 90 else (math.radians(32), 0, 0)
+        c.location = (0, -f, AXIS)
         cut(hg, c)
-bl.bevel(hg, 0.0011, 2, angle=30, mat_index=1)
+    if k < 4:
+        cut(hg, bl.cylinder('vent', 0.0042, 0.09, (0, -(f + 0.0235), AXIS), 'X', HOLE, 16))
+bl.bevel(hg, 0.0010, 1, angle=30, mat_index=1)
 hg.data.set_sharp_from_angle(angle=math.radians(34))
 lathe('barrel_nut', 0.118, [(0, 0.026), (0.004, 0.031), (0.024, 0.031), (0.028, 0.029)], ANOD, sides=8, rot=RR, bev=0.0012)
 for f in (0.128, 0.142):
@@ -288,7 +289,7 @@ for off in (-0.016, 0.000, 0.016):
 prism('mag_base', [mag_pt(0.985, 0.033), mag_pt(1.055, 0.033), mag_pt(1.055, -0.031), mag_pt(0.985, -0.031)], 0.027, RUBBER, 0.003)
 
 # ---- stock
-lathe('buffer_tube', -0.25, [(0, 0.0145), (0.165, 0.0145), (0.170, 0.019), (0.176, 0.019)], ANOD)
+prism('stock_strut', [(-0.190, 0.042), (-0.078, 0.042), (-0.078, 0.074), (-0.092, 0.080), (-0.190, 0.072)], 0.024, ANOD, 0.0035)
 stock = prism('stock', [(-0.150, 0.070), (-0.165, 0.080), (-0.300, 0.076), (-0.318, 0.066), (-0.318, -0.038), (-0.296, -0.046),
                         (-0.262, -0.020), (-0.205, 0.020), (-0.158, 0.034), (-0.150, 0.044)], 0.031, FURN, 0.0055, seg=3)
 cut(stock, bl.box('stock_window', (0.06, 0.055, 0.030), (0, 0.262, 0.016), HOLE, 0.008, rot=(math.radians(-26), 0, 0)))
@@ -369,8 +370,8 @@ def decal(name, lines, f, z, x, w, h, rows_px=(256, 64)):
     parts.append(o)
 
 
-decal('mark_maker', [('VERNHALT', (4, 2), 34), ('VK-7  WARDEN  6.2x40', (4, 40), 18)], 0.075, -0.012, 0.01545, 0.052, 0.013)
-decal('mark_serial', [('SN  WD-004172', (4, 20), 30)], 0.074, -0.030, 0.01545, 0.046, 0.0115)
+decal('mark_maker', [('VERNHALT', (4, 2), 34), ('VH-7  KESTRELANE  6.2x40', (4, 40), 18)], 0.075, -0.012, 0.01545, 0.052, 0.013)
+decal('mark_serial', [('SN  KL-004172', (4, 20), 30)], 0.074, -0.030, 0.01545, 0.046, 0.0115)
 decal('mark_select', [('SAFE  SEMI  AUTO', (4, 18), 28)], -0.020, 0.033, 0.0153, 0.048, 0.012)
 decal('mark_optic', [('VH RD-1', (50, 16), 34)], 0.020, 0.1115, 0.0203, 0.026, 0.0065)
 

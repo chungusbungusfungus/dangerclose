@@ -2,7 +2,7 @@
 
     python tools/art/build_characters.py <humanforge/assets/human> public/assets [soldier|arms|zombie]
 """
-import sys, json, math, tempfile
+import os, sys, json, math, tempfile
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
@@ -10,19 +10,46 @@ from PIL import Image, ImageFilter
 sys.path.insert(0, str(Path(__file__).parent))
 import mh, tex, bl, camo, gear
 from pose import Pose, rot, unit, B
-import bpy
+from poses_soldier import write_poses
+try:
+    import head  # faces, skin and hair (the head pass); the plain versions below stand in without it
+except ModuleNotFoundError as e:
+    if not e.name.startswith('head'):  # that pass is still being written
+        raise
+    head = None
+import bpy, bmesh
 from mathutils import Vector
 
 SRC, OUT = Path(sys.argv[1]), Path(sys.argv[2])
-WHICH = sys.argv[3:] or ['soldier', 'arms', 'zombie']
+# which characters: CHARS="soldier" (or the names after the paths); any name starting 'zombie' goes to zombie.py
+WHICH = os.environ.get('CHARS', '').split() or sys.argv[3:] or ['soldier', 'soldier_b', 'arms', 'zombie', 'zombie_b', 'zombie_c', 'zombie_d']
 TMP = Path(tempfile.mkdtemp(prefix='art-'))
 (OUT / 'characters').mkdir(parents=True, exist_ok=True)
-PKG = mh.Package(SRC)
+PKG = mh.Package(SRC, os.environ.get('MH_PACKS'))
 
 
 # ---------------------------------------------------------------- textures
 def texture_of(name):
+    """A proxy's colour (`<id>.webp`) or normal (`<id>_n.webp`) map, official files first."""
+    stem = name.rsplit('.', 1)[0]
+    kind = 'normal' if stem.endswith('_n') else 'texture'
+    full = stem[:-2] if kind == 'normal' else stem
+    if PKG.official and full in PKG.official.dirs:
+        return PKG.official.meta(full)[kind]
     return SRC / 'textures' / name
+
+
+def skin_of(skin_id):
+    if PKG.official and skin_id in PKG.official.skins:
+        folder = PKG.official.skins[skin_id]
+        return folder / mh.read_mhmat(next(folder.glob('*.mhmat')))['diffuseTexture']
+    return SRC / 'skins' / f'{skin_id}_2k.webp'
+
+
+def eye_of(colour):
+    if PKG.official and colour in PKG.official.eyes:
+        return PKG.official.eyes[colour]
+    return SRC / 'eyes' / f'{colour}.webp'
 
 
 def shade_of(img, size):
@@ -72,7 +99,7 @@ def fabric_normal(src_normal, name, size=2048, weave=1.0):
 
 def skin_textures(pos, uv, tris, skin_id, name, dress):
     size = 2048
-    img = tex.load(SRC / 'skins' / f'{skin_id}_2k.webp', size)[..., :3]
+    img = tex.load(skin_of(skin_id), size)[..., :3]
     P, mask = tex.raster_uv(pos, uv, tris, size)
     # paint only the texels the mesh actually uses
     col, rough = img.copy(), np.full(mask.shape, 0.6, np.float32)
@@ -180,7 +207,7 @@ def head_parts(person, hair=None, hair_tint=(0.3, 0.22, 0.16), eyes='brown', eye
         pos = mh.to_blender(pos)
         kind = meta['kind']
         if kind == 'eyes':
-            path = png_of(SRC / 'eyes' / f'{eyes}.webp', f'{person.name}_eyes', tint=eye_tint)
+            path = png_of(eye_of(eyes), f'{person.name}_eyes', tint=eye_tint)
             img = tex.load(path)
             h, w = img.shape[:2]
             c = uv[tris].mean(1)
@@ -200,7 +227,7 @@ def head_parts(person, hair=None, hair_tint=(0.3, 0.22, 0.16), eyes='brown', eye
         tint = hair_tint if kind in ('hair', 'eyebrows') else (teeth_tint if kind == 'teeth' else None)
         if kind == 'eyelashes':
             tint = (0.25, 0.2, 0.18)
-        path = png_of(texture_of(Path(meta['texture']).name), f'{person.name}_{kind}', tint=tint,
+        path = png_of(meta['texture'] if 'path' in meta else texture_of(Path(meta['texture']).name), f'{person.name}_{kind}', tint=tint,
                       alpha_gain=1.35 if kind == 'hair' else 1.0)
         mat = bl.material(f'{person.name}_{kind}', tex=path, rough=0.6 if kind != 'teeth' else 0.3,
                           alpha='clip' if kind in ('hair', 'teeth', 'tongue') else 'blend', double=True)
@@ -237,25 +264,35 @@ def soldier_skin(img, P):
     col = tex.mix(col, [0.36, 0.27, 0.19], grime)
     col = col * (0.94 + 0.12 * tex.noise3(P, 260, 33))[..., None]
     jaw = tex.smooth(1.60, 1.57, z) * tex.smooth(1.50, 1.53, z) * tex.smooth(-0.06, -0.085, P[..., 1])
-    stub = jaw * (tex.smooth(0.35, 0.85, tex.noise3(P, 1400, 34)) * 0.22 + 0.10)
+    stub = jaw * (tex.smooth(0.42, 0.80, tex.noise3(P, 1100, 34)) * 0.42 + 0.16)
     col = tex.mix(col, [0.20, 0.15, 0.12], stub)
     rough = np.clip(0.50 + (tex.fbm(P, 30, 3, 35) - 0.5) * 0.35 + grime * 0.4, 0.3, 0.9)
     return col, rough
 
 
-def build_soldier(arms_only=False):
+def build_soldier(arms_only=False, name='soldier'):
     bl.reset()
-    name = 'arms' if arms_only else 'soldier'
+    name = 'arms' if arms_only else name
+    other = name == 'soldier_b'  # a second man, so the line is not one face repeated
     P = PKG.shape(gender=1, age_years=29, muscle=0.68, weight=0.53, race=(0.08, 0.04, 0.88), detail={
         'head/head-square': 0.35, 'chin/chin-width-incr': 0.4, 'chin/chin-prominent-incr': 0.2,
         'neck/neck-scale-horiz-incr': 0.5, 'nose/nose-hump-incr': 0.25, 'cheek/l-cheek-bones-incr': 0.2,
         'cheek/r-cheek-bones-incr': 0.2, 'mouth/mouth-scale-horiz-incr': 0.15,
     }, expressions={'expr/eye-left-slit': 0.12, 'expr/eye-right-slit': 0.12, 'expr/eye-left-opened-up': 0.15,
                     'expr/eye-right-opened-up': 0.15, 'expr/eyebrows-left-down': 0.25,
-                    'expr/eyebrows-right-down': 0.25, 'expr/mouth-compression': 0.2})
+                    'expr/eyebrows-right-down': 0.25, 'expr/mouth-compression': 0.2}) if not other else PKG.shape(
+        gender=1, age_years=36, muscle=0.6, weight=0.58, race=(0.85, 0.05, 0.1),
+        detail={'head/head-square': 0.15, 'chin/chin-width-incr': 0.2, 'neck/neck-scale-horiz-incr': 0.4},
+        expressions={'expr/eyebrows-left-down': 0.2, 'expr/eyebrows-right-down': 0.2})
+    if head:
+        P = head.shape(PKG, name)
     person = Person(name, P)
-    worn_ids = ['clothes-male_casualsuit05', 'clothes-shoes03']
-    skin_id = 'young_caucasian_male'
+    if os.environ.get('POSES_ONLY'):
+        eye = mh.to_blender(PKG.proxy('eyes-high-poly', P)[0]).mean(0)
+        write_poses(name, person, eye, OUT)
+        return
+    worn_ids = ['clothes-male_casualsuit05', 'clothes-toigo_ankle_boots_male']
+    skin_id = 'middleage_african_male' if other else 'young_caucasian_male'
 
     fitted = {}
     for full in worn_ids:
@@ -294,17 +331,21 @@ def build_soldier(arms_only=False):
         cloth_obj.modifiers.move(len(cloth_obj.modifiers) - 1, 0)
 
     if not arms_only:
-        d, n, r = skin_textures(pos, uv, tris, skin_id, name, soldier_skin)
-        skin_mat = bl.material(f'{name}_skin', tex=d, nrm=n, rtex=r, nstrength=0.8)
         head_v = bone_weight(person, J, W, lambda n: n in ('Head', 'Neck', 'Spine2'))
         keep = tris[~glove_t & (head_v[tris] > 0.3).any(1)]
-        p2, u2, t2, j2, w2 = compact(pos, uv, keep, J, W)
-        body = bl.mesh(f'{name}_body', p2, t2, skin_mat, u2)
-        person.skin(body, j2, w2)
-        head_parts(person, hair='short02', hair_tint=(0.22, 0.16, 0.11))
+        if head:
+            head.build(PKG, person, pos, uv, keep, J, W, name, TMP)
+        else:
+            d, n, r = skin_textures(pos, uv, tris, skin_id, name, soldier_skin)
+            skin_mat = bl.material(f'{name}_skin', tex=d, nrm=n, rtex=r, nstrength=0.8)
+            p2, u2, t2, j2, w2 = compact(pos, uv, keep, J, W)
+            body = bl.mesh(f'{name}_body', p2, t2, skin_mat, u2)
+            person.skin(body, j2, w2)
+            head_parts(person, hair='short04' if other else 'short02',
+                       hair_tint=(0.06, 0.05, 0.04) if other else (0.22, 0.16, 0.11))
 
-        spos, suv, stris, sJ, sW, _ = fitted['clothes-shoes03']
-        boot_tex = gear.boot_texture(TMP, spos, suv, stris, texture_of('clothes-shoes03.webp'))
+        spos, suv, stris, sJ, sW, _ = fitted['clothes-toigo_ankle_boots_male']
+        boot_tex = gear.boot_texture(TMP, spos, suv, stris, texture_of('clothes-toigo_ankle_boots_male.webp'))
         boots = bl.mesh(f'{name}_boots', spos, stris, bl.material('boots', tex=boot_tex, rough=0.8), suv)
         person.skin(boots, sJ, sW)
 
@@ -333,107 +374,34 @@ def build_soldier(arms_only=False):
         gear.knee_pads(ctx)
         gear.helmet(ctx, pos[bone_weight(person, J, W, lambda n: n == 'Head') > 0.9])
 
+    if hasattr(gear, 'finish_kit'):
+        gear.finish_kit(ctx)  # gear's own pass: kit atlas and cloth folds
     if arms_only:
         for o in (cloth_obj, gloves):
+            # weld the UV seams first, or smoothing opens cracks along them
+            bm = bmesh.new()
+            bm.from_mesh(o.data)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+            bm.to_mesh(o.data)
+            bm.free()
             o.modifiers.remove(o.modifiers['rig'])
             bl.apply_mods(o)
             o.modifiers.new('rig', 'ARMATURE').object = person.arm
     bl.export(OUT / 'characters' / f'{name}.glb', export_rest_position_armature=True)
-    write_poses(name, person, eye)
-
-
-# ---------------------------------------------------------------- poses
-def rifle_placement(origin, yaw=0.0, pitch=0.0, roll=0.0):
-    R = rot((0, 0, 1), math.radians(yaw)) @ rot((1, 0, 0), math.radians(pitch)) @ rot((0, 1, 0), math.radians(roll))
-    return np.asarray(origin, float), R
-
-
-def hold(p, place, palm_extra=0.0):
-    """Put both hands on a rifle. Rifle space: forward -Y, up +Z, the shooter's right -X."""
-    o, R = place
-    at = lambda v: o + R @ np.array(v, float)
-    d = lambda v: R @ unit(v)
-    p.limb('RightArm', 'RightForeArm', 'RightHand', at((-0.028, 0.118, -0.052)), np.array((-0.8, 0.35, -0.75)))
-    p.hand('Right', d((0.12, -0.92, -0.36)), d((1, 0.05, 0.0)), curl=(62, 82, 55), thumb=(22, 28, 30), index=(12, 30, 25))
-    p.limb('LeftArm', 'LeftForeArm', 'LeftHand', at((0.062, -0.215, -0.012)), np.array((0.75, 0.0, -0.85)))
-    p.hand('Left', d((-0.55, -0.80, 0.16)), d((-0.50, 0.10, 0.86)), curl=(48, 62, 42), thumb=(6, 14, 16))
-
-
-def stance(p, yaw, lead=0.0, crouch=0.0):
-    p.turn('Hips', (0, 0, 1), yaw * 0.45)
-    p.turn('Spine1', (0, 0, 1), yaw * 0.3)
-    p.turn('Spine2', (0, 0, 1), yaw * 0.25)
-    p.turn('Neck', (0, 0, 1), -yaw * 0.5)
-    p.turn('Head', (0, 0, 1), -yaw * 0.45)
-    hips = p.rest('Hips')
-    p.root = np.array((0, 0, -0.028 - crouch))
-    for S, sx, y in (('Left', 1, -0.13 * lead - 0.02), ('Right', -1, 0.12 * lead + 0.02)):
-        foot = p.rest(S + 'Foot').copy()
-        target = np.array((sx * 0.17, foot[1] + y, foot[2]))
-        p.limb(S + 'UpLeg', S + 'Leg', S + 'Foot', target, np.array((sx * 0.25, -1, 0)))
-        p.fixed[B + S + 'Foot'] = rot((0, 0, 1), math.radians(sx * 8 + yaw * 0.4))
-        p.fixed[B + S + 'ToeBase'] = p.fixed[B + S + 'Foot']
-
-
-def write_poses(name, person, eye):
-    poses = {}
-    C = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
-
-    def keep(label, p, place):
-        from pose import quat
-        out = p.to_game()
-        out['rifle'] = {'position': [round(float(x), 4) for x in C @ place[0]],
-                        'quaternion': [round(float(x), 5) for x in quat(C @ place[1] @ C.T)]}
-        poses[label] = out
-
-    if name == 'soldier':
-        # low ready: rifle across the chest, muzzle down and to the left
-        p = Pose(person.joints)
-        stance(p, -18, lead=0.6)
-        p.turn('Spine1', (1, 0, 0), 4)
-        p.turn('Head', (1, 0, 0), 2)
-        p.turn('Head', (0, 0, 1), -6)
-        place = rifle_placement((-0.105, -0.25, 1.17), yaw=52, pitch=34, roll=-8)
-        hold(p, place)
-        keep('ready', p, place)
-        # aiming: cheek on the stock, weight forward
-        p = Pose(person.joints)
-        stance(p, -34, lead=1.3, crouch=0.06)
-        p.turn('Spine', (1, 0, 0), 8)
-        p.turn('Neck', (1, 0, 0), 8)
-        p.turn('Head', (0, 1, 0), -12)
-        p.turn('LeftShoulder', (0, 0, 1), -16)
-        _, H = p.solve()
-        e = H[B + 'Head'] + p.solve()[0][B + 'Head'] @ (eye - person.joints[B + 'Head'][0])
-        place = rifle_placement((e[0] - 0.040, e[1] - 0.262, e[2] - 0.128), yaw=0)
-        hold(p, place)
-        keep('aim', p, place)
-        p = Pose(person.joints)
-        keep('rest', p, rifle_placement((0, -1, 1)))
-    else:
-        # first person: placed relative to the eye; the game puts the camera at `eye`
-        for label, off, yaw, pitch in (('hip', (-0.125, -0.335, -0.215), -2.5, -1.0), ('fire', (-0.122, -0.310, -0.208), -2.5, -3.0)):
-            p = Pose(person.joints)
-            p.turn('Spine1', (0, 0, 1), -16)
-            p.turn('Spine2', (0, 0, 1), -10)
-            p.turn('LeftShoulder', (0, 0, 1), -22)
-            p.turn('RightShoulder', (0, 0, 1), -4)
-            place = rifle_placement(eye + np.array(off), yaw=yaw, pitch=pitch)
-            hold(p, place)
-            keep(label, p, place)
-        C_eye = C @ eye
-        for v in poses.values():
-            v['eye'] = [round(float(x), 4) for x in C_eye]
-    (OUT / 'characters' / f'{name}.poses.json').write_text(json.dumps(poses))
+    write_poses(name, person, eye, OUT)
 
 
 # ---------------------------------------------------------------- zombie
-def build_zombie():
+def build_zombie(name='zombie'):
     import zombie
-    zombie.build(sys.modules[__name__])
+    zombie.build(sys.modules[__name__], name)
 
 
 if __name__ == '__main__':
     for w in WHICH:
         print('== building', w)
-        {'soldier': build_soldier, 'arms': lambda: build_soldier(True), 'zombie': build_zombie}[w]()
+        if w.startswith('zombie'):
+            build_zombie(w)
+        else:
+            {'soldier': build_soldier, 'soldier_b': lambda: build_soldier(name='soldier_b'),
+             'arms': lambda: build_soldier(True)}[w]()

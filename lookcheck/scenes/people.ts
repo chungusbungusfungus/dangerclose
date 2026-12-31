@@ -16,7 +16,9 @@ export function soldierShot(id: string, title: string, time: TimeOfDay, pose = '
     async build(renderer, width, height) {
       const scene = new Scene();
       const spot = new Vector3(-1.4, 0, 7);
-      await createLighting(scene, renderer, time, { focus: spot.clone().setY(1), radius: 4, sunDirection: new Vector3(0.22, 0.66, 0.72) });
+      await createLighting(scene, renderer, time, { focus: spot.clone().setY(1), radius: 4,
+        // by day the sun comes down the cross street, clear of the fronts behind the camera, onto the face
+        sunDirection: time === 'day' ? new Vector3(-0.78, 0.62, 0.0) : new Vector3(0.22, 0.66, 0.72) });
       const district = await createDistrict(time);
       scene.add(district.group);
       const soldier = await loadCharacter('soldier');
@@ -27,6 +29,10 @@ export function soldierShot(id: string, title: string, time: TimeOfDay, pose = '
       soldier.group.position.copy(spot);
       scene.add(soldier.group);
       scene.add(await sandbagWall(new Vector3(-4.6, 0, 3.6), new Vector3(1.4, 0, 3.4), 7, 12));
+      // a soft bounce from the camera side, as off the pavement and the shopfront behind it
+      const bounce = new PointLight(time === 'day' ? 0xffe6cc : 0x93a8da, time === 'day' ? 1.4 : 1.6, 5, 2);
+      bounce.position.copy(spot).add(new Vector3(-0.5, 1.5, 1.3));
+      scene.add(bounce);
       // camera 1.5 m from the face
       const face = spot.clone().add(new Vector3(0, 1.64, 0.02));
       const camera = new PerspectiveCamera(38, width / height, 0.05, 1000);

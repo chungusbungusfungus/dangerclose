@@ -2,6 +2,7 @@
 import { Group, Mesh, MeshStandardMaterial, Object3D, Quaternion, SkinnedMesh, Vector3 } from 'three/webgpu';
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { dress } from './materials.ts';
 
 export interface PoseData {
   root: [number, number, number];
@@ -49,7 +50,7 @@ export async function loadCharacter(name: string): Promise<Character> {
       if (/hair/.test(mat.name)) { mat.alphaTest = 0.4; mat.alphaToCoverage = true; }
       if (/brows|lashes/.test(mat.name)) mat.alphaTest = 0.02;
       for (const map of [mat.map, mat.normalMap, mat.roughnessMap]) if (map) map.anisotropy = 8;
-      if (/_skin$/.test(mat.name)) mat.envMapIntensity = 0.8;
+      dress(mesh);
     }
   });
 

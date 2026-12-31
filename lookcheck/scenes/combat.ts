@@ -30,7 +30,7 @@ async function viewModel(eye: Vector3, pose: 'hip' | 'fire') {
 async function shooting(scene: Scene, rifle: Awaited<ReturnType<typeof loadRifle>>) {
   const muzzle = rifle.muzzle.getWorldPosition(new Vector3());
   const aim = new Vector3(0, 0, 1).transformDirection(rifle.group.matrixWorld);
-  scene.add(muzzleFlash(muzzle, aim, 0.19, 2, 2.2));
+  scene.add(muzzleFlash(muzzle, aim, 0.27, 2, 3.2));
   const port = rifle.eject.getWorldPosition(new Vector3());
   scene.add(await casings(port, new Vector3(1, 0.25, 0.15).normalize(), 3));
   scene.add(smoke(muzzle.clone().add(new Vector3(0.02, 0.02, -0.08)), { count: 7, spread: new Vector3(0.12, 0.12, 0.2), size: 0.11, colour: 0x8a8580, opacity: 0.22, grow: 1 }));
@@ -49,6 +49,10 @@ export function rifleShot(id: string, title: string, time: TimeOfDay, firing: bo
       scene.add(await sandbagWall(new Vector3(-4.5, 0, 6.6), new Vector3(4.8, 0, 6.6), 7, 21));
       const { view, rifle } = await viewModel(eye, firing ? 'fire' : 'hip');
       scene.add(view);
+      // a soft fill that travels with the player's own hands, so they never drop to a silhouette
+      const fill = new PointLight(time === 'day' ? 0xdfe6f2 : 0x8fa4d0, time === 'day' ? 0.9 : 0.5, 1.8, 2);
+      fill.position.copy(eye).add(new Vector3(0.45, 0.25, 0.05));
+      scene.add(fill);
       const camera = new PerspectiveCamera(58, width / height, 0.02, 1000);
       camera.position.copy(eye);
       camera.lookAt(eye.x, eye.y - 0.12, eye.z - 1);
@@ -80,7 +84,7 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
       // two squadmates on the line
       const mates: [number, number, number][] = [[-1.9, 7.55, Math.PI + 0.1], [2.35, 8.0, Math.PI - 0.16]];
       for (const [i, [x, z, turn]] of mates.entries()) {
-        const mate = await loadCharacter('soldier');
+        const mate = await loadCharacter(i ? 'soldier_b' : 'soldier');
         const posed = mate.setPose('aim');
         const rifle = await loadRifle();
         rifle.place(posed);
@@ -96,7 +100,7 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
         scene.add(tracer(muzzle.clone().addScaledVector(forward, 2.5), muzzle.clone().addScaledVector(forward, 7)));
       }
 
-      // the dead coming up the street. There is one finished zombie so far, so they are kept apart.
+      // the dead coming up the street: four townspeople, ordered so no two neighbours match
       const rnd = random(5);
       const horde: [number, number, string][] = [
         [-0.9, 1.6, 'lurch'], [1.9, -2.4, 'reach'], [-3.1, -5.2, 'reach'], [0.3, -8.5, 'lurch'],
@@ -104,7 +108,7 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
       ];
       const tints = [0xffffff, 0xb9c4d6, 0xd8ccb0, 0xc8b0b0, 0xaab8a4];
       for (const [i, [x, z, pose]] of horde.entries()) {
-        const zed = await loadCharacter('zombie');
+        const zed = await loadCharacter((['zombie', 'zombie_c', 'zombie_b', 'zombie_d'] as const)[i % 4]);
         zed.setPose(pose);
         zed.group.position.set(x, 0, z);
         zed.group.rotation.y = (rnd() - 0.5) * 0.7;
@@ -122,9 +126,12 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
 
       // cool moonlight fill so the faces of the dead still read against the fire
       if (time === 'night') {
-        const fill = new PointLight(0x9fb4e8, 40, 16, 2);
-        fill.position.set(-1.5, 3.4, 3.5);
-        scene.add(fill);
+        // one over the near crossing, two down the street so the far figures keep a lit edge and a face
+        for (const [x, y, z, power] of [[-1.5, 3.4, 3.5, 40], [2.8, 4.2, -5, 55], [-3.2, 4.5, -14, 70]]) {
+          const fill = new PointLight(0x9fb4e8, power, 18, 2);
+          fill.position.set(x, y, z);
+          scene.add(fill);
+        }
       }
 
       // the strike down the street
