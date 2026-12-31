@@ -1,0 +1,90 @@
+// The modular building kit, placed by name.
+import { Group, InstancedMesh, Mesh, Object3D, Vector3, type BufferGeometry } from 'three/webgpu';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildingMaterials, burlapMaterial } from './materials.ts';
+import type { TimeOfDay } from '../effects/lighting.ts';
+
+export type BuildingName = 'corner_drug' | 'corner_tap' | 'row_diner' | 'row_hardware';
+
+const loader = new GLTFLoader();
+const models = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
+const sets = new Map<string, ReturnType<typeof buildingMaterials>>();
+
+/**
+ * A building in its own space: front faces +Z, left end at x = 0, it extends back toward -Z.
+ */
+export async function loadBuilding(name: BuildingName, time: TimeOfDay, brickTint?: number): Promise<Group> {
+  if (!models.has(name)) models.set(name, loader.loadAsync(`./assets/buildings/${name}.glb`));
+  const key_ = `${time}:${brickTint}`;
+  if (!sets.has(key_)) sets.set(key_, buildingMaterials(time, brickTint));
+  const [gltf, materials] = await Promise.all([models.get(name)!, sets.get(key_)!]);
+  gltf.scene.traverse((o) => {
+    const m = o as Mesh;
+    if (m.isMesh) m.userData.surface ??= (m.material as { name: string }).name;
+  });
+  const scene = gltf.scene.clone();
+  scene.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh) return;
+    const key = m.userData.surface as string;
+    const material = materials[key];
+    if (!material) throw new Error(`building ${name}: no material "${key}"`);
+    m.material = material;
+    const see = /^(glass|streaks|grime)/.test(key);
+    m.castShadow = !see && !key.startsWith('room');
+    m.receiveShadow = !see;
+    if (see) m.renderOrder = key.startsWith('glass') ? 2 : 1;
+  });
+  return scene;
+}
+
+/** Deterministic pseudo-random numbers, so a street looks the same every run. */
+export function random(seed: number) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+/** A sandbag wall from a to b on the ground, laid in staggered courses. */
+export async function sandbagWall(a: Vector3, b: Vector3, courses = 6, seed = 1): Promise<Group> {
+  const [gltf, material] = await Promise.all([loader.loadAsync('./assets/buildings/sandbags.glb'), burlapMaterial()]);
+  const shapes: BufferGeometry[] = [];
+  gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) shapes.push((o as Mesh).geometry); });
+  const rnd = random(seed);
+  const along = b.clone().sub(a);
+  const length = along.length();
+  along.normalize();
+  const yaw = -Math.atan2(along.z, along.x);
+  const across = new Vector3(-along.z, 0, along.x);
+  const BAG = 0.50, H = 0.118;
+  const lists: Object3D[][] = shapes.map(() => []);
+  for (let c = 0; c < courses; c++) {
+    // two rows deep low down, one on top
+    const rows = c < courses - 2 ? [-0.13, 0.13] : [0];
+    for (const row of rows) {
+      const count = Math.floor((length - (c % 2) * BAG * 0.5) / BAG);
+      for (let i = 0; i < count; i++) {
+        if (c === courses - 1 && rnd() < 0.08) continue;
+        const o = new Object3D();
+        const d = (i + 0.5) * BAG + (c % 2) * BAG * 0.5 + (rnd() - 0.5) * 0.06;
+        o.position.copy(a).addScaledVector(along, d).addScaledVector(across, row + (rnd() - 0.5) * 0.06);
+        o.position.y += 0.052 + c * H + (rnd() - 0.5) * 0.012;
+        o.rotation.set((rnd() - 0.5) * 0.14, yaw + (rnd() - 0.5) * 0.22 + (rnd() < 0.5 ? Math.PI : 0), (rnd() - 0.5) * 0.08, 'YXZ');
+        o.scale.set(0.93 + rnd() * 0.12, 0.9 + rnd() * 0.2, 0.94 + rnd() * 0.12);
+        o.updateMatrix();
+        lists[Math.floor(rnd() * shapes.length)].push(o);
+      }
+    }
+  }
+  const group = new Group();
+  lists.forEach((list, k) => {
+    const mesh = new InstancedMesh(shapes[k], material, list.length);
+    list.forEach((o, i) => mesh.setMatrixAt(i, o.matrix));
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    group.add(mesh);
+  });
+  return group;
+}

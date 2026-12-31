@@ -27,7 +27,9 @@ try {
   });
   const wanted = process.argv.slice(2).length ? process.argv.slice(2) : all;
   if (!wanted.length) console.log('No look shots registered yet.');
-  mkdirSync('shots', { recursive: true });
+  // SHOTS_DIR lets agents working side by side keep their pictures apart.
+  const out = process.env.SHOTS_DIR ?? 'shots';
+  mkdirSync(out, { recursive: true });
   for (const id of wanted) {
     errors.length = 0;
     // WebGL2 here: the software renderer's WebGPU is not dependable.
@@ -39,8 +41,8 @@ try {
       console.error(`FAIL ${id}: ${error ?? errors.join('\n')}`);
       continue;
     }
-    await page.screenshot({ path: `shots/${id}.png` });
-    console.log(`saved shots/${id}.png`);
+    await page.screenshot({ path: `${out}/${id}.png` });
+    console.log(`saved ${out}/${id}.png`);
   }
 } finally {
   await browser.close();
