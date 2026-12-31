@@ -78,10 +78,10 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       body.position.copy(eye).negate();
       root.position.set(
         Math.cos(bob / 2) * 0.008 * sway,
-        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway - reload * 0.13,
+        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway - reload * 0.04,
         kick * 0.035,
       );
-      root.rotation.set(kick * 0.028 - reload * 0.55, reload * 0.15, reload * 0.5);
+      root.rotation.set(kick * 0.028 - reload * 0.16, reload * 0.12, reload * 0.45);
     },
   };
 }

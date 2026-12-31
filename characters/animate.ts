@@ -95,6 +95,12 @@ export function recoil(f: Frame, t: number) {
 /** Limbs going loose as someone drops. `t` 0 to 1, `seed` picks how they land. */
 export function collapse(f: Frame, t: number, seed: number) {
   const r = (n: number) => (Math.abs(Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453) % 1);
+  // let go of the standing pose, or reaching arms end up pointing at the sky
+  for (const name in f.bones) {
+    a.set(...f.bones[name]).slerp(b.identity(), t * 0.92);
+    const q = f.bones[name];
+    q[0] = a.x; q[1] = a.y; q[2] = a.z; q[3] = a.w;
+  }
   turn(f, arm('Left'), Z, t * (r(1) * 1.9 - 0.5));
   turn(f, arm('Right'), Z, t * (0.5 - r(2) * 1.9));
   turn(f, leg('Left'), Z, t * r(3) * 0.35);

@@ -143,7 +143,7 @@ export async function createActors(world: World) {
 
   /** Follow the sim: position, facing, pace, and how far through dying. Returns false when nothing moved. */
   const follow = (a: Actor, e: Unit | Zombie, dt: number): boolean => {
-    if (a.fresh) Object.assign(a, { x: e.x, z: e.z, yaw: e.yaw, health: e.health, dead: e.alive ? -1 : 9, fresh: false, hurt: 0, pace: 0, level: -1 });
+    if (a.fresh) Object.assign(a, { x: e.x, z: e.z, yaw: e.yaw, health: e.health, dead: e.alive ? -1 : 1.19, fresh: false, hurt: 0, pace: 0, level: -1 });
     const ease = Math.min(1, dt * 22);
     const px = a.x, pz = a.z;
     a.x += (e.x - a.x) * ease;
@@ -206,7 +206,8 @@ export async function createActors(world: World) {
         stand(a, 1);
         place(a, camera, 'soldier');
         if (u.id === hidden) a.root.visible = false;
-        if (!moving || !a.root.visible) continue;
+        // the fallen are posed even off screen, or they freeze halfway down
+        if (!moving || (!a.root.visible && u.alive)) continue;
         const { ready, aim } = a.character.poses;
         const f = mix(a.pose, ready, aim, a.aim);
         if (u.alive) {
@@ -228,7 +229,7 @@ export async function createActors(world: World) {
         const moving = follow(a, z, dt);
         stand(a, a.root.scale.y);
         place(a, camera, 'zombie');
-        if (!moving || !a.root.visible) continue;
+        if (!moving || (!a.root.visible && z.alive)) continue;
         const { lurch, reach } = a.character.poses;
         // arms come up as they close in
         const near = z.alive && z.attackCooldown > 0 ? 1 : z.alive && z.awake ? 0.25 + 0.2 * Math.sin(z.id) : 0;

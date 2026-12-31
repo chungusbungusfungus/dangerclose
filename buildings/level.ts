@@ -22,7 +22,7 @@ export interface Level {
   group: Group;
   lamps: Vector3[];
   /** The southern blocks are cut off at the sim's height so the high camera can see into the street. */
-  cutaway(on: boolean): void;
+  cutaway(on: boolean, wires?: boolean): void;
 }
 
 export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level> {
@@ -204,10 +204,10 @@ export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level>
   return {
     group,
     lamps,
-    cutaway(on) {
+    cutaway(on, wires = !on) {
       plane.constant = on ? height : 1000;
       lids.visible = on;
-      overhead.visible = !on;
+      overhead.visible = wires;
     },
   };
 }

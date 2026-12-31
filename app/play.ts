@@ -201,7 +201,7 @@ export async function startGame(renderer: WebGPURenderer) {
 
     // Shadows and the cut-off southern blocks follow the camera up and down.
     const above = !driven || switching < 0.5;
-    view.cutaway(above);
+    view.cutaway(above, !!driven && switching > 0.9);
     const { cascades, reach } = view.lighting;
     const shape = camera.fov + camera.near * 1000;
     if (cascades.camera && Math.abs(shape - lens) > 0.5) {
