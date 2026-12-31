@@ -2,7 +2,7 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** the polish relay in `POLISH.md`, Baton 0 (look gate not passed)
+**Current baton:** `UNREAL.md` Baton U0, in a chat running on the Omen. The browser game below is kept as reference.
 **Last finished:** 0, set up
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
@@ -21,8 +21,7 @@ sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie
 J (or backquote) for the frame rate, radio calls moved to T.
 
 ## Next
-Follow `POLISH.md` from Baton 0. Nathan played on the Omen: heavy frame drops and more complaints, listed there.
-First-round fixes for drops and sound depth are pushed but not tried by him; `npm run bench` measures his PC.
+Follow `UNREAL.md`. Nathan chose Unreal on 2026-12-31. `POLISH.md` is on hold.
 
 ## Broken or unproven
 - No frame rate measured (no GPU here); only headless WebGL2. Fast graphics draws about 1,200 calls and 5M
