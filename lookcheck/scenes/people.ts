@@ -30,7 +30,7 @@ export function soldierShot(id: string, title: string, time: TimeOfDay, pose = '
       scene.add(soldier.group);
       scene.add(await sandbagWall(new Vector3(-4.6, 0, 3.6), new Vector3(1.4, 0, 3.4), 7, 12));
       // a soft bounce from the camera side, as off the pavement and the shopfront behind it
-      const bounce = new PointLight(time === 'day' ? 0xfff0e0 : 0x93a8da, time === 'day' ? 2.4 : 1.6, 5, 2);
+      const bounce = new PointLight(time === 'day' ? 0xfff0e0 : 0xa9bce6, time === 'day' ? 2.4 : 2.8, 5, 2);
       bounce.position.copy(spot).add(new Vector3(-0.5, 1.5, 1.3));
       scene.add(bounce);
       // camera 1.5 m from the face
@@ -41,7 +41,7 @@ export function soldierShot(id: string, title: string, time: TimeOfDay, pose = '
       if (time === 'night') {
         scene.add(streetLights(district.lamps, 1));
         // fire somewhere off to one side, moonlight on the other
-        const warm = new PointLight(0xff8a3a, 9, 8, 2);
+        const warm = new PointLight(0xffa868, 5, 8, 2);
         warm.position.copy(spot).add(new Vector3(1.6, 1.3, 0.8));
         warm.castShadow = true;
         scene.add(warm);
@@ -64,7 +64,7 @@ export function zombieShot(id: string, title: string, time: TimeOfDay, pose = 'l
       const z = await loadCharacter('zombie');
       z.setPose(pose);
       z.group.position.copy(spot);
-      z.group.rotation.y = -0.12;
+      z.group.rotation.y = 0.36; // turned to meet the camera, so the face is what you judge
       scene.add(z.group);
       const camera = new PerspectiveCamera(46, width / height, 0.05, 1000);
       camera.position.copy(spot).add(new Vector3(0.45, 1.55, 1.95));

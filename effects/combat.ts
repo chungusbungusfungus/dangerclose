@@ -5,7 +5,7 @@ import {
   type Node, type Blending,
 } from 'three/webgpu';
 import {
-  float, Fn, int, Loop, materialOpacity, mix, mx_noise_float, positionView, smoothstep as fade, texture, time, uniform,
+  float, Fn, int, Loop, materialOpacity, mix, mx_noise_float, positionView, smoothstep as smoothstepNode, texture, time, uniform,
   uv, vec2, vec3, vec4, viewportLinearDepth, linearDepth, cameraFar, cameraNear,
 } from 'three/tsl';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -47,23 +47,25 @@ const smoothstep = (a: number, b: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/** Ragged gas jet seen face on: a few uneven petals, white hot in the middle. */
+/** Gas jet seen face on: hard thin spikes from the muzzle brake's ports, white hot in the middle. */
 const flashFace = (seed: number) => paint(256, seed, (u, v, f) => {
   const r = Math.hypot(u, v), a = Math.atan2(v, u);
-  const petals = 0.35 + 0.65 * f(a * 2.6 + 11, seed) ** 1.5;
-  const body = smoothstep(petals, petals * 0.15, r + (f(u * 7 + 3, v * 7) - 0.5) * 0.35);
-  const core = smoothstep(0.3, 0.0, r);
-  return [1, 0.55 + 0.45 * core, 0.18 + 0.75 * core, body];
+  const spike = Math.max(0, Math.cos(a * 5 + seed)) ** 6 * (0.55 + 0.45 * f(a * 1.7 + 11, seed))
+    + Math.max(0, Math.cos(a * 7 + seed * 2.3)) ** 12 * 0.5;
+  const petals = 0.3 + 0.55 * Math.min(1, spike);
+  const body = smoothstep(petals, petals * 0.65, r + (f(u * 11 + 3, v * 11) - 0.5) * 0.18);
+  const core = smoothstep(0.28, 0.05, r);
+  return [1, 0.52 + 0.48 * core, 0.12 + 0.83 * core, body];
 });
 
-/** The same jet from the side, pointing along +u. */
+/** The same jet from the side, pointing along +u: a hot spindle that starts at the muzzle and tears into tongues. */
 const flashSide = (seed: number) => paint(256, seed, (u, v, f) => {
   const t = (u + 1) / 2;
-  const width = 0.5 * Math.sin(Math.min(1, t * 1.15) * Math.PI) ** 0.7 * (1 - t * 0.55);
-  const d = Math.abs(v + (f(t * 9, seed) - 0.5) * 0.35) + (f(u * 9, v * 9 + 7) - 0.5) * 0.28;
-  const body = smoothstep(width, width * 0.2, d) * smoothstep(1.0, 0.6, t);
-  const core = smoothstep(0.12, 0.0, d) * smoothstep(0.55, 0.0, t);
-  return [1, 0.5 + 0.45 * core, 0.14 + 0.7 * core, body];
+  const width = 0.42 * Math.sin(Math.min(1, t * 1.3 + 0.08) * Math.PI) ** 0.8 * (1 - t * 0.6);
+  const d = Math.abs(v + (f(t * 14, seed) - 0.5) * 0.3 * t) + (f(u * 6, v * 16 + 7) - 0.5) * 0.3 * t;
+  const body = smoothstep(width, width * 0.6, d) * smoothstep(1.0, 0.75, t);
+  const core = smoothstep(0.14, 0.02, d) * smoothstep(0.6, 0.0, t);
+  return [1, 0.5 + 0.48 * core, 0.1 + 0.8 * core, body];
 });
 
 const puff = (seed: number) => paint(128, seed, (u, v, f) => {
@@ -141,28 +143,39 @@ export function muzzleFlash(at: Vector3, dir: Vector3, size = 0.3, seed = 1, lig
     m.color.setScalar(intensity);
     return new Mesh(new PlaneGeometry(w, h), m);
   };
-  const face = card(flashFace(seed * 7 + 3), size * 0.72, size * 0.72, 5);
-  face.position.copy(at).addScaledVector(d, size * 0.12);
+  const face = card(flashFace(seed * 7 + 3), size * 0.62, size * 0.62, 4.5);
+  face.position.copy(at).addScaledVector(d, size * 0.06);
   face.lookAt(face.position.clone().add(d));
   g.add(face);
   const side = flashSide(seed * 13 + 5);
   for (let i = 0; i < 2; i++) {
-    const s = card(side, size * 1.25, size * 0.55, 3.2);
-    s.position.copy(at).addScaledVector(d, size * 0.55);
+    const s = card(side, size * 1.15, size * 0.42, 4);
+    // the card's near end sits on the muzzle itself
+    s.position.copy(at).addScaledVector(d, size * 0.56);
     s.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), d);
     s.rotateX(i * Math.PI / 2 + seed);
     g.add(s);
   }
-  g.add(halo(at.clone().addScaledVector(d, size * 0.2), size * 1.7, 0xff8a30, 0.3));
+  // the two side jets of a brake
+  const across = new Vector3().crossVectors(d, new Vector3(0, 1, 0)).normalize();
+  for (const way of [across, across.clone().negate()]) {
+    const jet = way.clone().addScaledVector(d, 0.45).normalize();
+    const s = card(side, size * 0.5, size * 0.16, 3);
+    s.position.copy(at).addScaledVector(jet, size * 0.25);
+    s.quaternion.setFromUnitVectors(new Vector3(1, 0, 0), jet);
+    s.rotateX(seed);
+    g.add(s);
+  }
+  g.add(halo(at.clone().addScaledVector(d, size * 0.1), size * 0.9, 0xff8a30, 0.22));
   const rnd = random(seed * 31 + 1);
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < 4; i++) {
     // unburnt powder spitting forward
     const from = at.clone().addScaledVector(d, size * (0.4 + rnd() * 0.5));
     const way = d.clone().add(new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.9)).normalize();
     g.add(tracer(from, from.clone().addScaledVector(way, size * (0.12 + rnd() * 0.35)), size * 0.006));
   }
   if (light > 0) {
-    const l = new PointLight(0xffa850, light * 1.7, 9, 2);
+    const l = new PointLight(0xffb468, light * 1.1, 7, 2);
     l.position.copy(at).addScaledVector(d, 0.12).add(new Vector3(0, 0.06, 0));
     g.add(l);
   }
@@ -217,12 +230,34 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
     const climb = time.mul(1.7).add(rnd() * 10);
     const wobble = mx_noise_float(vec3(uv().x.mul(3.5), uv().y.mul(3.5).sub(climb), float(i))).mul(uv().y.mul(0.22));
     const sample = texture(maps[i % 3], uv().add(vec2(wobble, wobble.mul(0.4))));
-    // redder toward the tips and edges, hot only in the thick of the flame
-    m.colorNode = vec4(sample.rgb.mul(mix(vec3(0.55, 0.16, 0.05), vec3(1), sample.a.mul(float(1).sub(uv().y.mul(0.6))))).mul(strength), 1);
-    m.opacityNode = sample.a.mul(soft(size * 0.2));
+    // holes torn through the sheet, more of them higher up, so what is behind shows through
+    const torn = mx_noise_float(vec3(uv().x.mul(5.5), uv().y.mul(4).sub(climb), float(i + 3)));
+    const body = sample.a.mul(smoothstepNode(float(-0.45).add(uv().y.mul(0.5)), float(0.25).add(uv().y.mul(0.5)), torn));
+    // temperature: yellow-white in the thick low heart, orange, then a dull red at the edges and tips
+    const heat = body.mul(float(1).sub(uv().y.mul(0.85))).add(torn.mul(0.25)).clamp(0, 1);
+    const ramp = mix(mix(vec3(0.32, 0.025, 0.004), vec3(1.0, 0.3, 0.025), smoothstepNode(float(0.08), float(0.42), heat)),
+      vec3(1.0, 0.78, 0.3), smoothstepNode(float(0.45), float(0.85), heat));
+    m.colorNode = vec4(ramp.mul(strength), 1);
+    m.opacityNode = body.mul(soft(size * 0.2));
     const s = new Sprite(m);
     s.position.copy(pos);
     s.scale.set(w, h, 1);
+    s.renderOrder = 5;
+    g.add(s);
+  };
+  // rolling balls of burning gas and soot: the body the tongues lick around
+  const billow = (pos: Vector3, wide: number, sooty: number, i: number) => {
+    const turn = rnd() * 6.28;
+    const m = new SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: NormalBlending, rotation: turn });
+    const sample = texture(puff(seed + 20 + (i % 3)), uv());
+    const boil = mx_noise_float(vec3(uv().mul(4.5), time.mul(0.8).add(i * 1.7)))
+      .add(mx_noise_float(vec3(uv().mul(10), time.mul(1.3).add(i))).mul(0.5));
+    const hot = smoothstepNode(float(sooty - 0.55), float(sooty + 0.45), boil);
+    m.colorNode = vec4(mix(vec3(0.025, 0.016, 0.012), mix(vec3(0.7, 0.09, 0.008), vec3(2.6, 1.1, 0.16), hot), hot).mul(sample.r.add(0.3)), 1);
+    m.opacityNode = sample.a.mul(1.4).min(1).mul(soft(size * 0.3));
+    const s = new Sprite(m);
+    s.position.copy(pos);
+    s.scale.setScalar(wide);
     s.renderOrder = 5;
     g.add(s);
   };
@@ -231,6 +266,10 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
   for (let i = 0; i < 26; i++) {
     const h = size * (0.25 + rnd() * 0.35);
     card(i, spot(size * 1.5, size * 1.2).add(new Vector3(0, h * 0.4, 0)), h * 1.25, h, 0.55 + rnd() * 0.65, (rnd() - 0.5) * 0.3);
+  }
+  for (let i = 0; i < 22; i++) {
+    const h = i / 22;
+    billow(spot(size * (1.3 - h * 0.6), size).add(new Vector3(h * h * size * 0.5, size * (0.3 + h * 2.1), 0)), size * (0.55 + rnd() * 0.45 + h * 0.25), h * 0.75 - 0.1, i);
   }
   // tongues
   for (let i = 0; i < 30; i++) {
@@ -250,12 +289,12 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
     g.add(tracer(from, from.clone().addScaledVector(way, size * (0.025 + rnd() * 0.06)), size * 0.007 * (1 - t * 0.5)));
   }
   // the body of the blaze glowing through the tongues
-  g.add(halo(at.clone().add(new Vector3(0, size * 0.45, 0)), size * 2.0, 0xffa03a, 0.55));
+  g.add(halo(at.clone().add(new Vector3(0, size * 0.45, 0)), size * 2.0, 0xffa03a, 0.3));
   g.add(halo(at.clone().add(new Vector3(0, size * 0.7, 0)), size * 3.5, 0xff6a18, 0.07));
   // soot on the ground
   const soot = new MeshBasicNodeMaterial({ color: 0x050302, transparent: true, depthWrite: false });
   const ragged = uv().sub(0.5).length().mul(2).add(mx_noise_float(vec3(uv().mul(7), float(seed))).mul(0.35));
-  soot.opacityNode = fade(float(1), float(0.25), ragged).mul(0.8);
+  soot.opacityNode = smoothstepNode(float(1), float(0.25), ragged).mul(0.8);
   const patch = new Mesh(new PlaneGeometry(size * 3.6, size * 3.2), soot);
   patch.rotation.x = -Math.PI / 2;
   patch.position.copy(at).setY(at.y + 0.015);
@@ -272,15 +311,15 @@ export function fire(at: Vector3, size = 1, light = 30, seed = 9): Group {
 export function tracer(from: Vector3, to: Vector3, width = 0.008): Mesh {
   const d = to.clone().sub(from);
   const length = d.length();
-  const streak = (radius: number, colour: number[], strength: number) => {
+  const streak = (radius: number, colour: number[], strength: number, falloff: number) => {
     const m = new MeshBasicNodeMaterial({ transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false });
     m.colorNode = vec3(colour[0], colour[1], colour[2]) as Node<'vec3'>;
-    // bright at the head, fading along the tail
-    m.opacityNode = uv().y.pow(1.5).mul(strength);
-    return new Mesh(new CylinderGeometry(radius, radius * 0.25, length, 6, 1, true), m);
+    // bright at the head, fading to nothing along the tail
+    m.opacityNode = uv().y.pow(falloff).mul(strength);
+    return new Mesh(new CylinderGeometry(radius, radius * 0.08, length, 6, 1, true), m);
   };
-  const mesh = streak(width, [8, 4.6, 1.8], 1);
-  mesh.add(streak(width * 3.5, [3, 1.1, 0.25], 0.18));
+  const mesh = streak(width * 0.8, [10, 6, 2.4], 1, 2.2);
+  mesh.add(streak(width * 2.4, [3, 1.1, 0.25], 0.12, 3));
   mesh.position.copy(from).addScaledVector(d, 0.5);
   mesh.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d.normalize());
   return mesh;
@@ -293,6 +332,7 @@ export async function casings(from: Vector3, dir: Vector3, count = 3, seed = 3):
   const g = new Group();
   for (let i = 0; i < count; i++) {
     const c = gltf.scene.clone();
+    c.scale.multiplyScalar(0.6); // the model is drawn larger than life
     const t = (i + 0.6) / count;
     c.position.copy(from).addScaledVector(dir, t * 0.34).add(new Vector3((rnd() - 0.5) * 0.03, t * 0.12 - t * t * 0.14, (rnd() - 0.5) * 0.05));
     c.rotation.set(rnd() * 6, rnd() * 6, rnd() * 6);

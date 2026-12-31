@@ -5,19 +5,24 @@ the character's exported GLB, which the build writes just before calling `write_
 """
 import copy, json
 import numpy as np
-from pose import Pose, Body, HandFit, INDEX_SAFE, INDEX_FIRE, arm, legs, rifle_sdf, rz, rx, ry, quat, C, B
+from pose import Pose, Body, HandFit, INDEX_SAFE, INDEX_FIRE, LEFT_WRAP, THUMB_WRAP, arm, legs, rifle_sdf, rz, rx, ry, quat, C, B
 
 
 def rifle_placement(origin, yaw=0.0, pitch=0.0, roll=0.0):
     return np.asarray(origin, float), rz(yaw) @ rx(pitch) @ ry(roll)
 
 
-def hold(p, place, grip, trigger, right, left, obstacles=None, label=''):
+def elbow_line(p, S):
+    """At the ready an elbow hangs: keep it this far under its own shoulder."""
+    return p.solve()[1][B + S + 'Arm'][2] - (0.17 if S == 'Right' else 0.19)
+
+
+def hold(p, place, grip, trigger, right, left, obstacles=None, label='', relaxed=False):
     """Both hands on the rifle, from fitted grips."""
     o, R = place
     for S, g, prefer in (('Right', grip[trigger], right), ('Left', grip['left'], left)):
         want = o + R @ g['wrist']
-        bend = arm(p, S, want, R @ g['R'], prefer, obstacles)
+        bend = arm(p, S, want, R @ g['R'], prefer, obstacles, low=elbow_line(p, S) if relaxed else None)
         p.fingers(S, g['curls'], g['thumb'])
         _, H = p.solve()
         short = np.linalg.norm(H[B + S + 'Hand'] - want)
@@ -65,9 +70,9 @@ def settle_ready(p, body, grip, st, dz):
     """
     r = st['ready']
     #          yaw, pitch, roll, origin xyz, left elbow xyz, right elbow xyz
-    start = np.array([r['yaw'], r['pitch'], r['roll'], *r['origin'], 0.7, -0.45, -0.6, -0.8, 0.55, -0.35], float)
-    step = np.array([8, 8, 8, 0.03, 0.025, 0.025, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3])
-    free = np.array([14, 14, 16, 0.04, 0.04, 0.04, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])   # how far from the style is "a little"
+    start = np.array([r['yaw'], r['pitch'], r['roll'], *r['origin'], *r['elbows']], float)
+    step = np.array([5, 4, 5, 0.03, 0.025, 0.025, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3])
+    free = np.array([8, 5, 7, 0.04, 0.04, 0.04, 0.6, 0.6, 0.6, 0.6, 0.6, 0.6])   # how far from the style is "a little"
     shirt = body.pick(lambda n: 'uniform' in n)
 
     def trial(x):
@@ -76,12 +81,14 @@ def settle_ready(p, body, grip, st, dz):
         o, R = clear_of_kit(q, body, place)
         kit = kit_points(q, body)
         cost = (((x - start) / free) ** 2).sum() * 0.5
-        for S, g, prefer in (('Right', grip['safe'], x[9:12]), ('Left', grip['left'], x[6:9])):
+        for S, g, prefer in (('Right', grip['safe'], x[9:12]), ('Left', grip['wrap'], x[6:9])):
             want = o + R @ g['wrist']
-            bend = arm(q, S, want, R @ g['R'], prefer, kit)
+            low = elbow_line(q, S)
+            bend = arm(q, S, want, R @ g['R'], prefer, kit, low=low)
             q.fingers(S, g['curls'], g['thumb'])
             _, H = q.solve()
-            cost += (max(bend - 25, 0) / 8) ** 2
+            cost += (max(bend - 30, 0) / 8) ** 2
+            cost += (max(q.solve()[1][B + S + 'ForeArm'][2] - low, 0) / 0.03) ** 2
             cost += (np.linalg.norm(want - H[B + S + 'Hand']) * 1000 / 4) ** 2
         for pts in (kit_points(q, body), body.deform(*q.solve(), *shirt)):
             if len(pts):
@@ -105,9 +112,11 @@ def settle_ready(p, body, grip, st, dz):
 
 # How each soldier stands. Two people never hold themselves the same way.
 STYLE = {
-    'soldier': dict(tilt=1.0, ready=dict(yaw=52, pitch=36, roll=-10, origin=(-0.095, -0.265, 1.165)), lean=13, crouch=0.085,
+    'soldier': dict(tilt=1.0, ready=dict(yaw=62, pitch=9, roll=4, origin=(0.02, -0.265, 1.31),
+                    elbows=(0.6, 0.0, -0.8, -0.55, 0.45, -0.7)), lean=13, crouch=0.085,
                     blade=-32, stagger=0.20, width=0.175, cant=-9, right=(-1.0, 0.25, -0.45), left=(0.45, 0.05, -1.0)),
-    'soldier_b': dict(tilt=-0.7, ready=dict(yaw=46, pitch=28, roll=-4, origin=(-0.09, -0.27, 1.14)), lean=20, crouch=0.145,
+    'soldier_b': dict(tilt=-0.7, ready=dict(yaw=64, pitch=23, roll=3, origin=(0.01, -0.27, 1.25),
+                      elbows=(0.7, 0.0, -0.7, -0.6, 0.35, -0.7)), lean=20, crouch=0.145,
                       blade=-23, stagger=0.27, width=0.215, cant=-5, right=(-1.0, 0.2, -0.3), left=(0.8, 0.1, -0.75)),
 }
 
@@ -115,7 +124,8 @@ STYLE = {
 def soldier(out, keep, body, eye):
     st = STYLE.get(body.name, STYLE['soldier'])
     grip = dict(safe=HandFit(body, 'Right', INDEX_SAFE).solve(), fire=HandFit(body, 'Right', INDEX_FIRE).solve(),
-                left=HandFit(body, 'Left').solve())
+                left=HandFit(body, 'Left').solve(),
+                wrap=HandFit(body, 'Left', grip_start=LEFT_WRAP, thumb_to=THUMB_WRAP).solve())
     shoes = body.pick(lambda n: 'boots' in n)[0]
     dz = eye[2] - 1.66
 
@@ -143,7 +153,7 @@ def soldier(out, keep, body, eye):
          Left=(0.055, -0.13, 0, 16, 0.22, 0, 0), Right=(-0.025, 0.04, 0, -22, 0.28, 0, 0))
     x, q, place = settle_ready(p, body, grip, st, dz)
     # the same arms again from the standing pose, to report what was settled on
-    hold(p, place, grip, 'safe', x[9:12], x[6:9], kit_points(p, body), 'ready')
+    hold(p, place, dict(grip, left=grip['wrap']), 'safe', x[9:12], x[6:9], kit_points(p, body), 'ready', relaxed=True)
     report_clip(p, body, place, 'ready')
     keep('ready', p, place)
 

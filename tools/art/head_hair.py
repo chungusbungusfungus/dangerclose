@@ -54,7 +54,7 @@ def build(PKG, person, f, name, TMP, pos, uv, tris, J, W, eye_l, eye_r):
     htris = tris[head]
     colour = tuple(float(c) ** 2.2 for c in f['hair'])
     mats = {
-        'eyebrows': bl.material(f'{name}_eyebrows', colour, rough=0.55, double=True),
+        'eyebrows': bl.material(f'{name}_eyebrows', tuple(c * 2.4 for c in colour), rough=0.55, double=True),
         'hair': bl.material(f'{name}_hair', tuple(c * 1.3 for c in colour), rough=0.5, double=True),
     }
 
@@ -88,7 +88,7 @@ def build(PKG, person, f, name, TMP, pos, uv, tris, J, W, eye_l, eye_r):
             inner = np.clip(1 - ((q[1] - MID) * sign - 0.012) / 0.03, 0, 1)
             return (x_sign * (1 - 0.75 * inner), 0.0, 0.15 + inner * 0.9 - 0.3 * (1 - inner))
 
-        v, fc, s = strands(rng, pos, uv, normals, htris, brow_weight(sign), 420, flow, 0.0095, 0.0006, 0.16)
+        v, fc, s = strands(rng, pos, uv, normals, htris, brow_weight(sign), 390, flow, 0.0082, 0.00045, 0.10)
         base = len(out[0])
         out[0].extend(v)
         out[1].extend(tuple(i + base for i in t) for t in fc)

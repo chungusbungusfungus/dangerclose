@@ -15,6 +15,8 @@ const night = uniform(0).onRenderUpdate(({ scene }) => ((scene as Scene).userDat
 
 // Directions as the camera sees them: the fill comes from just above the lens, the edge light from behind.
 const KEY = vec3(...new Vector3(-0.45, 0.45, 0.77).normalize().toArray());
+// the pin of light in an eye sits nearer the lens, or the upper lid hides it
+const GLINT = vec3(...new Vector3(-0.22, 0.2, 0.95).normalize().toArray());
 const EDGE = vec3(...new Vector3(0.75, 0.55, -0.35).normalize().toArray());
 
 /** Added on top of the scene's lights. `fill` lifts the shaded side of the albedo; `rim` draws the outline. */
@@ -69,18 +71,19 @@ function skin(src: MeshStandardMaterial, dead: boolean) {
   take(m, src);
   const picture = materialColor.rgb as unknown as Node<'vec3'>;
   // the grade and the warm street both add colour, so living skin is eased a little toward its own grey
-  const albedo = dead ? picture : mix(vec3(picture.dot(vec3(0.2126, 0.7152, 0.0722))), picture, 0.82);
+  const albedo = dead ? picture : mix(vec3(picture.dot(vec3(0.2126, 0.7152, 0.0722))), picture, mix(float(0.82), float(0.66), night));
   // blood under the surface: red light bleeds past the edge of the shadow and through thin flesh.
   // The dead have little left to bleed, and it has gone dark.
   const blood = dead ? vec3(0.45, 0.3, 0.24) : vec3(0.85, 0.36, 0.22);
-  m.thicknessColorNode = albedo.mul(blood);
+  // firelight already reddens a face; less bleed by night or it turns to hot wax
+  m.thicknessColorNode = dead ? albedo.mul(blood) : albedo.mul(blood).mul(mix(float(1), float(0.45), night));
   m.thicknessAmbientNode = float(dead ? 0.006 : 0.012);
   m.thicknessScaleNode = attribute('thin', 'float').mul(dead ? 0.07 : 0.13);
   m.thicknessAttenuationNode = float(1);
   m.thicknessPowerNode = float(2.5);
   m.thicknessDistortionNode = float(0.35);
   // oil and pores: no two patches shine alike, which is what stops skin looking like wax
-  m.roughnessNode = materialRoughness.add(grain(260).mul(0.1)).add(grain(900).mul(0.08)).clamp(0.3, 0.8);
+  m.roughnessNode = materialRoughness.add(grain(260).mul(0.1)).add(grain(900).mul(0.08)).clamp(dead ? 0.3 : 0.4, 0.82);
   m.colorNode = vec4(albedo.mul(grain(700).mul(0.07).add(grain(150).mul(0.04)).add(1)), alphaOf(src));
   m.ior = 1.4; // skin reflects less than the default plastic
   m.envMapIntensity = 0.75;
@@ -136,7 +139,7 @@ function eyeball(src: MeshStandardMaterial, dead: boolean) {
   take(m, src);
   const base = materialColor.rgb as unknown as Node<'vec3'>;
   // an eye sits deep in its socket: full-strength whites look like lamps. Dead ones are filmed over.
-  const albedo = dead ? mix(base, vec3(0.36, 0.37, 0.32), 0.45) : base.mul(0.72);
+  const albedo = dead ? mix(base, vec3(0.36, 0.37, 0.32), 0.45) : base.mul(0.9);
   m.colorNode = vec4(albedo, alphaOf(src));
   m.roughness = 0.25;
   m.clearcoat = dead ? 0.35 : 1;
@@ -145,14 +148,14 @@ function eyeball(src: MeshStandardMaterial, dead: boolean) {
   m.specularIntensity = 0.25;
   if (!dead) m.clearcoat = 0.2;
   // the living also carry their pin of light here, for heads built without a separate cornea
-  m.emissiveNode = dead ? readable(albedo, 0.1, 0) : readable(albedo, 0.12, 0).add(catchlight(500, 0.7, 0.25));
+  m.emissiveNode = dead ? readable(albedo, 0.1, 0) : readable(albedo, 0.12, 0).add(catchlight(160, 0.12, 0.08));
   return m;
 }
 
 /** The mirror image of the fill light in something wet. */
-function catchlight(sharpness: number, day: number, atNight: number): Node<'vec3'> {
+function catchlight(sharpness: number, day: number, atNight: number, from = GLINT): Node<'vec3'> {
   const mirrored = positionViewDirection.negate().reflect(normalView);
-  return vec3(0.9, 0.93, 1.0).mul(mirrored.dot(KEY).clamp(0, 1).pow(sharpness)).mul(mix(float(day), float(atNight), night));
+  return vec3(0.9, 0.93, 1.0).mul(mirrored.dot(from).clamp(0, 1).pow(sharpness)).mul(mix(float(day), float(atNight), night));
 }
 
 /** Hair keeps its cut-out and colour; it shines less and catches a bright edge. */
@@ -180,7 +183,7 @@ function cornea(src: MeshStandardMaterial, dead: boolean) {
   m.ior = 1.376;
   m.specularIntensity = 0.1;
   // a pin of light in each eye, from wherever the fill is, so a face looks alive even in shadow
-  m.emissiveNode = dead ? catchlight(60, 0.06, 0.03) : catchlight(500, 0.7, 0.25);
+  m.emissiveNode = dead ? catchlight(60, 0.06, 0.03, KEY) : catchlight(90, 1.5, 0.8);
   return m;
 }
 

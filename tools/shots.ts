@@ -13,7 +13,7 @@ const browser = await chromium.launch({
 let failed = 0;
 try {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
-  page.setDefaultTimeout(10 * 60_000);
+  page.setDefaultTimeout(60 * 60_000); // the software renderer is slow with a whole horde on screen
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });

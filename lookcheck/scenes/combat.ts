@@ -5,9 +5,12 @@ import { createPost } from '../../effects/post.ts';
 import { streetLights } from '../../effects/streetlights.ts';
 import { casings, fire, muzzleFlash, smoke, tracer } from '../../effects/combat.ts';
 import { createDistrict } from '../../buildings/district.ts';
-import { random, sandbagWall } from '../../buildings/index.ts';
+import { sandbagWall } from '../../buildings/index.ts';
 import { loadCharacter } from '../../characters/load.ts';
 import { loadRifle } from '../../weapons/rifle.ts';
+import { contactShadows, type Contact } from '../../effects/contact.ts';
+import { bake } from '../../characters/crowd.ts';
+import { horde } from './horde.ts';
 import type { LookShot } from '../types.ts';
 
 /** The player's arms and rifle, turned to look down -Z from `eye`. */
@@ -30,7 +33,9 @@ async function viewModel(eye: Vector3, pose: 'hip' | 'fire') {
 async function shooting(scene: Scene, rifle: Awaited<ReturnType<typeof loadRifle>>) {
   const muzzle = rifle.muzzle.getWorldPosition(new Vector3());
   const aim = new Vector3(0, 0, 1).transformDirection(rifle.group.matrixWorld);
-  scene.add(muzzleFlash(muzzle, aim, 0.27, 2, 3.2));
+  scene.add(muzzleFlash(muzzle, aim, 0.29, 2, 2.4));
+  // the round before this one, already on its way
+  scene.add(tracer(muzzle.clone().addScaledVector(aim, 3), muzzle.clone().addScaledVector(aim, 16), 0.012));
   const port = rifle.eject.getWorldPosition(new Vector3());
   scene.add(await casings(port, new Vector3(1, 0.25, 0.15).normalize(), 3));
   scene.add(smoke(muzzle.clone().add(new Vector3(0.02, 0.02, -0.08)), { count: 7, spread: new Vector3(0.12, 0.12, 0.2), size: 0.11, colour: 0x8a8580, opacity: 0.22, grow: 1 }));
@@ -57,7 +62,7 @@ export function rifleShot(id: string, title: string, time: TimeOfDay, firing: bo
       camera.position.copy(eye);
       camera.lookAt(eye.x, eye.y - 0.12, eye.z - 1);
       if (time === 'night') {
-        const warm = new PointLight(0xff9a4a, 5, 8, 2);
+        const warm = new PointLight(0xffb27a, 2, 8, 2);
         warm.position.copy(eye).add(new Vector3(-1.6, 0.2, -1.2));
         scene.add(warm);
       }
@@ -86,39 +91,35 @@ export function mockupFiveShot(id: string, title: string, time: TimeOfDay): Look
       for (const [i, [x, z, turn]] of mates.entries()) {
         const mate = await loadCharacter(i ? 'soldier_b' : 'soldier');
         const posed = mate.setPose('aim');
+        // where the boots are, and how far the lowest sole is off the road, before the body is moved
+        const { feet, floor } = bake(mate);
         const rifle = await loadRifle();
         rifle.place(posed);
         mate.group.add(rifle.group);
-        mate.group.position.set(x, 0, z);
+        mate.group.position.set(x, -floor, z);
         mate.group.rotation.y = turn;
         mate.group.scale.setScalar(i ? 0.975 : 1);
         scene.add(mate.group);
         mate.group.updateMatrixWorld(true);
+        const under: Contact[] = [{ x, z, width: 1.0, length: 0.9, strength: 0.45 }];
+        for (const foot of feet) {
+          const p = foot.at.clone().applyMatrix4(mate.group.matrixWorld);
+          under.push({ x: p.x, z: p.z, width: 0.24, length: 0.42, yaw: turn + foot.yaw, strength: Math.max(0, 0.9 - foot.lift * 3) });
+        }
+        scene.add(contactShadows(under));
         const muzzle = rifle.muzzle.getWorldPosition(new Vector3());
         const forward = new Vector3(0, 0, 1).transformDirection(mate.group.matrixWorld);
         scene.add(muzzleFlash(muzzle, forward, 0.34, 3 + i, 4));
-        scene.add(tracer(muzzle.clone().addScaledVector(forward, 2.5), muzzle.clone().addScaledVector(forward, 7)));
+        scene.add(tracer(muzzle.clone().addScaledVector(forward, 1.6), muzzle.clone().addScaledVector(forward, 9)));
       }
 
-      // the dead coming up the street: eight different townspeople, one of each
-      const rnd = random(5);
-      const horde: [number, number, string][] = [
-        [-0.9, 1.6, 'lurch'], [1.9, -2.4, 'reach'], [-3.1, -5.2, 'reach'], [0.3, -8.5, 'lurch'],
-        [3.4, -11.5, 'lurch'], [-1.7, -14.5, 'reach'], [1.2, -18, 'reach'], [-3.8, -21, 'lurch'],
-      ];
-      for (const [i, [x, z, pose]] of horde.entries()) {
-        const zed = await loadCharacter((['zombie', 'zombie_c', 'zombie_b', 'zombie_e', 'zombie_d', 'zombie_g', 'zombie_f', 'zombie_h'] as const)[i]);
-        zed.setPose(pose);
-        zed.group.position.set(x, 0, z);
-        zed.group.rotation.y = (rnd() - 0.5) * 0.7;
-        zed.group.scale.setScalar(0.93 + rnd() * 0.12);
-        scene.add(zed.group);
-      }
+      // the dead coming up the street
+      scene.add(await horde(eye));
 
       // cool moonlight fill so the faces of the dead still read against the fire
       if (time === 'night') {
         // one over the near crossing, two down the street so the far figures keep a lit edge and a face
-        for (const [x, y, z, power] of [[-1.5, 3.4, 3.5, 40], [2.8, 4.2, -5, 55], [-3.2, 4.5, -14, 70]]) {
+        for (const [x, y, z, power] of [[-1.5, 3.4, 3.5, 48], [2.8, 4.2, -5, 75], [-3.2, 4.5, -14, 95]]) {
           const fill = new PointLight(0x9fb4e8, power, 18, 2);
           fill.position.set(x, y, z);
           scene.add(fill);

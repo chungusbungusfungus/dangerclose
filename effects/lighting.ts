@@ -1,10 +1,11 @@
 // The one lighting rig, day and night. Every camera (overseer or first person) uses this.
 import {
   DataTexture, DataUtils, DirectionalLight, EquirectangularReflectionMapping, FloatType, HalfFloatType,
-  ACESFilmicToneMapping, HemisphereLight, NeutralToneMapping, Scene, Vector3, type WebGPURenderer,
+  ACESFilmicToneMapping, HemisphereLight, NeutralToneMapping, Scene, Vector3, type WebGPURenderer, type DirectionalLightShadow,
 } from 'three/webgpu';
 import { color, float, fog, positionView, positionWorld } from 'three/tsl';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+import { CSMShadowNode } from 'three/addons/csm/CSMShadowNode.js';
 import { quality } from './quality.ts';
 
 export type TimeOfDay = 'day' | 'night';
@@ -36,6 +37,9 @@ const SKY = {
     envNeutral: 0.2, bounceI: 0.25, bounceColour: 0xff9a55, rimI: 0.4, rimColour: 0x74a6d8,
   },
 };
+
+/** How far from the camera the sun still casts shadows, in metres. */
+const SHADOW_REACH = 60;
 
 const skies = new Map<string, Promise<DataTexture>>();
 
@@ -102,8 +106,16 @@ export async function createLighting(scene: Scene, renderer: WebGPURenderer, tim
   sun.position.copy(focus).addScaledVector(dir, 40);
   sun.target.position.copy(focus);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(quality.shadowMap, quality.shadowMap);
-  Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: 1, far: 90 });
+  // One box round the focus left a hard-edged slab on the road where it ran out: everything past it was lit.
+  // Cascades follow the camera instead, fine close up and reaching down the street.
+  sun.shadow.mapSize.set(quality.shadowMap / 2, quality.shadowMap / 2);
+  Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: 1, far: 250 });
+  const cascades = new CSMShadowNode(sun, {
+    cascades: 2, maxFar: SHADOW_REACH, lightMargin: 45, mode: 'custom',
+    customSplitsCallback: (_n: number, _near: number, far: number, breaks: number[]) => breaks.push(9 / far, 1),
+  });
+  cascades.fade = true;
+  (sun.shadow as DirectionalLightShadow & { shadowNode?: CSMShadowNode }).shadowNode = cascades;
   sun.shadow.bias = -0.00012;
   sun.shadow.normalBias = 0.008;
   sun.shadow.radius = quality.shadowMap / 1024;

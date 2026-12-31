@@ -156,7 +156,7 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     # blood under the skin and sun on top of it
     ruddy = (F.blob(0.868, 0.0, 0.016, 0.016, False) * 0.4 + F.blob(0.862, 0.052, 0.022, 0.026) * 0.5
              + F.blob(0.855, 0.152, 0.040, 0.028) * 0.4 + F.blob(0.950, 0.0, 0.016, 0.022, False) * 0.5)
-    mul((1.035, 0.91, 0.89) if light else (1.02, 0.86, 0.84), ruddy * (0.5 + n1))
+    mul((1.02, 0.94, 0.92) if light else (1.02, 0.86, 0.84), ruddy * (0.5 + n1))
     mul((1.04, 1.0, 0.86), F.blob(0.775, 0.0, 0.035, 0.085, False) * 0.6)     # yellower forehead
     mul((0.93, 0.87, 0.81), tex.smooth(0.42, 0.68, n3) * (0.45 + F.blob(0.80, 0.0, 0.05, 0.1, False)
                                                         + F.blob(0.865, 0.0, 0.03, 0.03, False)))  # tan
@@ -179,6 +179,9 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     mouth_line = F.line([(0.9085, -0.030), (0.9095, 0.0), (0.9085, 0.030)], 0.0019, mirror=False)
     mul((0.55, 0.42, 0.42), mouth_line * 0.8)
     tint((0.16, 0.08, 0.07), F.blob(0.9092, 0.0, 0.0019, 0.016, False) * 1.5)        # the shut lips' shadow
+    mul((0.84, 0.78, 0.78), F.blob(0.9045, 0.0, 0.0035, 0.022, False))          # upper lip turns under
+    mul((1.12, 1.07, 1.06), F.blob(0.9140, 0.0, 0.0028, 0.014, False))          # light on the lower
+    mul((0.66, 0.54, 0.52), F.blob(0.9092, 0.029, 0.0028, 0.0034))              # corners
     rough = rough + lips * (-0.12 + 0.2 * (n2 - 0.5))
 
     # creases of a man who has squinted into weather for twenty years
@@ -210,16 +213,17 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     d, r = cells(P, 110, seed + 6)
     spots = tex.smooth(0.30, 0.12, d) * (r > 0.90) * (r - 0.90) * 9
     mul((0.66, 0.52, 0.45), spots * 0.8)
-    for mu, mx, rad in ((0.889, -0.064, 0.0028), (0.862, 0.082, 0.002), (0.780, -0.040, 0.0017)):
+    for mu, mx, rad in ((0.780, -0.040, 0.0014),):
         m = F.blob(mu, mx, rad, rad, False)
-        tint((0.25, 0.14, 0.10), m * 0.8)
-        h += m * 0.00035
+        tint((0.34, 0.21, 0.15), m * 0.5)
+        h += m * 0.00018
     scar = F.line([(0.7975, 0.045), (0.812, 0.052), (0.826, 0.0545)], 0.0017, mirror=False)
-    tint((0.66, 0.52, 0.48) if light else (0.36, 0.22, 0.19), scar * 0.5)
+    tint((0.66, 0.52, 0.48) if light else (0.36, 0.22, 0.19), scar * 0.3)
     h += scar * 0.00035
-    nick = F.line([(0.874, -0.066), (0.887, -0.083)], 0.0016, mirror=False)
-    tint((0.34, 0.16, 0.13), nick * 0.6)
-    h -= nick * 0.0002
+    nick = F.line([(0.873, -0.064), (0.879, -0.071), (0.888, -0.084)], 0.0011, mirror=False)
+    nick = nick * tex.smooth(0.30, 0.65, n2)
+    tint((0.45, 0.23, 0.19), nick * 0.35)
+    h -= nick * 0.0001
 
     # pores: deep and open on nose and cheeks, fine elsewhere
     d, r = cells(P, 850, seed + 7)
@@ -232,13 +236,15 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     lum = detail @ np.array([0.3, 0.59, 0.11], np.float32)
     h += np.clip(lum - blur(lum + 0.5, 4) + 0.5, -0.12, 0.12) * 0.004
 
+    ear_at = np.clip(F.blob(0.853, 0.150, 0.044, 0.028) * 1.8, 0, 1)
+
     # stubble: a blue-grey shadow with every hair a dot
     edge = u + (tex.noise3(P, 140, seed + 17) - 0.5) * 0.014 + (n2 - 0.5) * 0.01
     jaw = tex.smooth(0.878, 0.906, edge) * F.on * (1 - tex.smooth(0.120, 0.150, np.abs(F.x)))
     side = tex.smooth(0.845, 0.862, u) * tex.smooth(0.098, 0.122, np.abs(F.x)) * (np.abs(F.x) < 0.15) * F.on
     tash = F.blob(0.8925, 0.0, 0.0085, 0.033, False)
     beard = np.clip(jaw + side + tash, 0, 1) * (1 - lips) * (1 - F.blob(0.916, 0.0, 0.006, 0.014, False) * 0.3)
-    beard = beard * (0.8 + 0.5 * (n3 - 0.5))
+    beard = beard * (0.8 + 0.5 * (n3 - 0.5)) * (1 - ear_at)
     mul((0.76, 0.76, 0.80) if light else (0.80, 0.78, 0.78), beard * 0.75)
     d, r = cells(P, 720, seed + 9)
     hair = tex.smooth(0.52, 0.22, d) * beard * (r > 0.18)
@@ -251,7 +257,7 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     hairline = np.interp(np.abs(F.x), [0, 0.05, 0.085, 0.105, 0.128, 0.140], [0.752, 0.756, 0.775, 0.815, 0.868, 0.868])
     behind = np.interp(u, [0.63, 0.80, 0.90, 1.0], [0.19, 0.185, 0.20, 0.22])
     scalp = np.maximum((1 - tex.smooth(-0.006, 0.006, u - hairline + (n2 - 0.5) * 0.012)) * (np.abs(F.x) < 0.15),
-                       tex.smooth(-0.008, 0.008, np.abs(F.x) - behind)) * F.on
+                       tex.smooth(-0.008, 0.008, np.abs(F.x) - behind)) * F.on * (1 - ear_at)
     d, r = cells(P, 620, seed + 10)
     crop = scalp * (0.55 + 0.45 * tex.smooth(0.65, 0.15, d))
     tint(np.array(f['hair']) * 1.1, crop * 0.85)
@@ -259,11 +265,11 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     rough += scalp * 0.18
     brow = (F.line([(0.8215, 0.014), (0.8120, 0.030), (0.8105, 0.052), (0.8175, 0.072)], 0.0052))
     brow = brow * tex.smooth(0.25, 0.75, tex.noise3(P * np.array([1.0, 1.0, 0.45]), 900, seed + 12) + brow * 0.35)
-    tint(np.array(f['hair']) * 1.2, brow * 0.72)
+    tint(np.array(f['hair']) * 1.7, brow * 0.46)
 
     # ears and nostrils
     ear = F.blob(0.855, 0.150, 0.035, 0.022)
-    mul((1.03, 0.93, 0.91), ear * 0.6)
+    mul((1.07, 1.02, 1.02), ear)
     mul((0.45, 0.32, 0.30), F.blob(0.8815, 0.0145, 0.0032, 0.0062))
     mul((0.62, 0.50, 0.48), F.blob(0.852, 0.146, 0.007, 0.006) * 0.8)
 
@@ -273,7 +279,7 @@ def paint(PKG, f, pos, uv, atlas, tris, TMP, name):
     streak = tex.fbm(P * np.array([0.22, 1.0, 1.0]), 170, 4, seed + 13)
     grime = tex.smooth(0.47, 0.68, streak) * np.clip(smear_at, 0, 1) + tex.smooth(0.60, 0.82, tex.fbm(P, 30, 5, seed + 14)) * 0.22
     neck = tex.smooth(0.945, 0.99, u) * F.on + (u < 0.62)
-    grime = np.clip(grime + neck * tex.smooth(0.40, 0.70, n3) * 0.6, 0, 1)
+    grime = np.clip(grime + neck * tex.smooth(0.40, 0.70, n3) * 0.6, 0, 1) * (1 - 0.8 * ear_at)
     d, r = cells(P, 240, seed + 15)
     speck = tex.smooth(0.36, 0.18, d) * (r > 0.88) * np.clip(smear_at + tex.smooth(0.5, 0.7, n3), 0, 1)
     tint((0.24, 0.18, 0.12), np.clip(grime * 0.34 + speck * 0.5, 0, 0.6))

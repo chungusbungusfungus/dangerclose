@@ -19,18 +19,19 @@ FACES = {
             'chin/chin-cleft-incr': 0.25, 'neck/neck-scale-horiz-incr': 0.55, 'neck/neck-scale-depth': 0,
             'nose/nose-hump-incr': 0.45, 'nose/nose-width1-incr': 0.2, 'nose/nose-scale-depth-incr': 0.15,
             'nose/nose-point-width-incr': 0.2, 'mouth/mouth-scale-horiz-incr': 0.2,
-            'mouth/mouth-upperlip-volume-decr': 0.45, 'mouth/mouth-lowerlip-volume-decr': 0.2,
-            'mouth/mouth-angles-down': 0.15, 'forehead/forehead-trans-forward': 0.2,
+            'mouth/mouth-upperlip-volume-decr': 0.15, 'mouth/mouth-cupidsbow-incr': 0.45,
+            'mouth/mouth-scale-depth-incr': 0.15, 'forehead/forehead-trans-forward': 0.2,
             'eyebrows/eyebrows-trans-down': 0.35, 'eyebrows/eyebrows-trans-forward': 0.4,
             'ears/l-ear-scale-incr': 0.1, 'ears/r-ear-scale-incr': 0.1,
         },
         pairs={'cheek/{}-cheek-bones-incr': 0.5, 'cheek/{}-cheek-volume-decr': 0.45, 'eyes/{}-eye-bag-incr': 0.35,
-               'eyes/{}-eye-scale-decr': 0.12},
-        expr={'expr/eye-left-slit': 0.12, 'expr/eye-right-slit': 0.1, 'expr/eyebrows-left-down': 0.35,
-              'expr/eyebrows-right-down': 0.3, 'expr/eye-left-opened-up': 0.1, 'expr/eye-right-opened-up': 0.1,
-              'expr/mouth-compression': 0.2, 'expr/neck-platysma': 0.15,
+               'eyes/{}-eye-scale-incr': 0.2},
+        expr={'expr/eyebrows-left-down': 0.3, 'expr/eyebrows-right-down': 0.2,
+              'expr/eyebrows-left-inner-up': 0.15, 'expr/eyebrows-right-inner-up': 0.15,
+              'expr/eye-left-opened-up': 0.35, 'expr/eye-right-opened-up': 0.35,
+              'expr/mouth-compression': 0.18, 'expr/mouth-corner-puller': 0.1, 'expr/neck-platysma': 0.15,
               'expr/nose-left-dilatation': 0.15, 'expr/nose-right-dilatation': 0.15},
-        skin='weathered_light', iris=(1.0, 0.92, 0.8), eyes='brown', hair=(0.11, 0.08, 0.055), grey=0.12, seed=3),
+        skin='weathered_light', iris=(1.05, 1.22, 1.12), eyes='brown', hair=(0.11, 0.08, 0.055), grey=0.12, seed=3),
     'soldier_b': dict(
         macro=dict(gender=1, age_years=42, muscle=0.62, weight=0.57, race=(0.85, 0.05, 0.1)),
         detail={
@@ -39,9 +40,9 @@ FACES = {
             'eyebrows/eyebrows-trans-forward': 0.3, 'forehead/forehead-scale-vert-incr': 0.2,
         },
         pairs={'cheek/{}-cheek-bones-incr': 0.3, 'cheek/{}-cheek-volume-decr': 0.2, 'eyes/{}-eye-bag-incr': 0.4},
-        expr={'expr/eyebrows-left-down': 0.2, 'expr/eyebrows-right-down': 0.25, 'expr/eye-left-slit': 0.12,
-              'expr/eye-right-slit': 0.12},
-        skin='weathered_dark', iris=(0.85, 0.75, 0.65), eyes='brown', hair=(0.025, 0.02, 0.018), grey=0.07, seed=11),
+        expr={'expr/eyebrows-left-down': 0.2, 'expr/eyebrows-right-down': 0.25,
+              'expr/eye-left-opened-up': 0.2, 'expr/eye-right-opened-up': 0.2, 'expr/mouth-corner-puller': 0.08},
+        skin='weathered_dark', iris=(0.95, 1.0, 0.92), eyes='brown', hair=(0.025, 0.02, 0.018), grey=0.07, seed=11),
 }
 
 
@@ -141,18 +142,19 @@ def eye_texture(PKG, f, TMP, name, uv, tris, pos, centres):
     iris_edge = 27.0
     col = np.clip(sharp, 0, 1)
     iris = (1 - tex.smooth(iris_edge - 3, iris_edge + 1, ang)) * mask
+    col = tex.mix(col, lum[..., None] * np.ones(3, np.float32), iris * 0.45)  # the pack's brown reads as red
     col = tex.mix(col, col * np.array(f['iris'], np.float32) * 0.9, iris)
     col = tex.mix(col, col * 0.35, np.exp(-((ang - iris_edge) / 2.6) ** 2) * mask)  # limbal ring
     col = tex.mix(col, [0.012, 0.01, 0.01], (1 - tex.smooth(8.0, 10.5, ang)) * mask)  # pupil
     sclera = tex.smooth(iris_edge + 1, iris_edge + 6, ang) * mask
-    white = np.array([0.66, 0.60, 0.57], np.float32) * (0.9 + 0.2 * tex.noise3(P, 700, 61))[..., None]
+    white = np.array([0.76, 0.73, 0.70], np.float32) * (0.9 + 0.2 * tex.noise3(P, 700, 61))[..., None]
     col = tex.mix(col, white * (0.55 + 0.55 * lum)[..., None], sclera * 0.75)
     warp = P + (tex.noise3(P, 500, 62)[..., None] - 0.5) * 0.004
     vein = np.exp(-((tex.noise3(warp, 620, 63) - 0.5) / 0.022) ** 2) * sclera * tex.smooth(34, 70, ang)
-    col = tex.mix(col, [0.45, 0.16, 0.13], vein * 0.3)
-    col = tex.mix(col, [0.48, 0.24, 0.20], tex.smooth(45, 85, ang) * 0.45 * mask)  # pink at the corners
+    col = tex.mix(col, [0.45, 0.16, 0.13], vein * 0.14)
+    col = tex.mix(col, [0.52, 0.32, 0.28], tex.smooth(45, 85, ang) * 0.3 * mask)  # pink at the corners
     # the lid casts a shadow over the top of the ball
-    col = col * (1 - 0.45 * tex.smooth(-0.001, 0.006, d[..., 2]))[..., None]
+    col = col * (1 - 0.32 * tex.smooth(-0.001, 0.006, d[..., 2]))[..., None]
     out = TMP / f'{name}_eyes.png'
     tex.save(out, np.dstack([col, np.ones(mask.shape)]))
     return out, axes

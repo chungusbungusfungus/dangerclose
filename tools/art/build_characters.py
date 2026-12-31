@@ -254,6 +254,52 @@ def bone_weight(person, joints, weights, test):
     return (np.isin(joints, ids) * weights).sum(1) / np.maximum(weights.sum(1), 1e-6)
 
 
+# ---------------------------------------------------------------- first-person sleeves
+def add_twist_bones(person):
+    """Two extra bones down each forearm (see pose.Pose.solve). The game poses them like any other bone."""
+    bpy.context.view_layer.objects.active = person.arm
+    bpy.ops.object.mode_set(mode='EDIT')
+    bones = person.arm.data.edit_bones
+    for S in ('Left', 'Right'):
+        fore = f'{B}{S}ForeArm'
+        h, t, _ = person.joints[fore]
+        for k in (0, 1):
+            e = bones.new(f'{fore}Twist{k}')
+            e.head, e.tail, e.parent = Vector(h), Vector(t), bones[fore]
+            person.joints[f'{fore}Twist{k}'] = (h, t, fore)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def sleeve_weights(person, o, cloth):
+    """Only the arms are on screen, so the sleeve follows arm bones alone, and twist is spread along the forearm."""
+    names = [g.name for g in o.vertex_groups]
+    for v in o.data.vertices:
+        S = 'Left' if v.co.x > 0 else 'Right'
+        w = {}
+        for g in v.groups:
+            n = names[g.group]
+            if cloth and any(k in n for k in ('Spine', 'Neck', 'Hips', 'Shoulder', 'Head', 'Leg')):
+                n = f'{B}{S}Arm'       # a torso left behind would drag the sleeve into long smears
+            elif cloth and 'Hand' in n:
+                n = f'{B}{S}ForeArm'   # a sleeve does not follow the fingers
+            w[n] = w.get(n, 0) + g.weight
+        for side in ('Left', 'Right'):
+            fore = f'{B}{side}ForeArm'
+            if fore in w:
+                a, b = person.joints[fore][0], person.joints[f'{B}{side}Hand'][0]
+                t = float(np.clip((np.array(v.co) - a) @ (b - a) / ((b - a) @ (b - a)), 0, 0.9)) / 0.9 * 2
+                all_w = w.pop(fore)
+                lo = 0 if t < 1 else 1
+                chain = (f'{fore}Twist0', f'{fore}Twist1', fore)
+                for n, part in ((chain[lo], 1 - (t - lo)), (chain[lo + 1], t - lo)):
+                    if part > 1e-4:
+                        w[n] = w.get(n, 0) + all_w * part
+        for g in list(v.groups):
+            o.vertex_groups[g.group].remove([v.index])
+        for n, x in w.items():
+            (o.vertex_groups.get(n) or o.vertex_groups.new(name=n)).add([v.index], x, 'REPLACE')
+
+
 # ---------------------------------------------------------------- soldier
 def soldier_skin(img, P):
     col = img.copy()
@@ -287,6 +333,8 @@ def build_soldier(arms_only=False, name='soldier'):
     if head:
         P = head.shape(PKG, name)
     person = Person(name, P)
+    if arms_only:
+        add_twist_bones(person)
     if os.environ.get('POSES_ONLY'):
         eye = mh.to_blender(PKG.proxy('eyes-high-poly', P)[0]).mean(0)
         write_poses(name, person, eye, OUT)
@@ -387,6 +435,8 @@ def build_soldier(arms_only=False, name='soldier'):
             o.modifiers.remove(o.modifiers['rig'])
             bl.apply_mods(o)
             o.modifiers.new('rig', 'ARMATURE').object = person.arm
+        for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+            sleeve_weights(person, o, o is cloth_obj)
     bl.export(OUT / 'characters' / f'{name}.glb', export_rest_position_armature=True)
     write_poses(name, person, eye, OUT)
 

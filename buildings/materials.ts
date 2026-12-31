@@ -1,11 +1,11 @@
 // Shared surfaces for buildings and streets. Models carry only material names.
 import {
   Color, DoubleSide, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, RepeatWrapping, SRGBColorSpace,
-  Texture, TextureLoader, Vector2, type Material, type Node,
+  Texture, TextureLoader, Vector2, type Material, type Node, type Scene,
 } from 'three/webgpu';
 import {
   float, materialColor, mix, mx_fractal_noise_float, mx_noise_float, normalView, normalWorld,
-  positionViewDirection, positionWorld, smoothstep, texture, vec3,
+  positionViewDirection, positionWorld, smoothstep, texture, uniform, vec3,
 } from 'three/tsl';
 import { streetReflection, type TimeOfDay } from '../effects/lighting.ts';
 
@@ -238,7 +238,11 @@ export async function burlapMaterial(): Promise<MeshStandardNodeMaterial> {
   // shade under each belly and dirt ground into it, pale dust on top
   const up = normalWorld.y.mul(0.5).add(0.5);
   const grey = materialColor.rgb.dot(vec3(0.3, 0.55, 0.15));
-  m.colorNode = mix(vec3(grey), materialColor.rgb, 0.6).mul(mix(float(0.55), float(1.18), smoothstep(0.1, 0.95, up)))
+  // under lamps, fire and muzzle flash a tan weave turns orange: at night the cloth itself is taken cooler
+  // and greyer, so what reaches the eye still reads as burlap
+  const night = uniform(0).onRenderUpdate(({ scene }) => ((scene as Scene).userData.time === 'night' ? 1 : 0));
+  const cloth = mix(vec3(grey), materialColor.rgb, mix(float(0.6), float(0.3), night)).mul(mix(vec3(1), vec3(0.68, 0.84, 1.08), night));
+  m.colorNode = cloth.mul(mix(float(0.55), float(1.18), smoothstep(0.1, 0.95, up)))
     .mul(mix(vec3(0.66, 0.62, 0.56), vec3(1.08, 1.04, 0.96), dust))
     .mul(mx_fractal_noise_float(positionWorld.mul(9), 3).mul(0.25).add(1));
   return m;

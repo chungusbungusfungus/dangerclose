@@ -46,6 +46,7 @@ class Pose:
         self.extra = {}   # rotation applied on top of the parent's delta, in world axes
         self.fixed = {}   # absolute world delta
         self.local = {}   # delta on top of the parent's, in rest axes (fingers)
+        self.twist = {}   # forearm delta name -> (axis, angle) it took from the wrist
         self.root = np.zeros(3)
 
     def turn(self, bone, axis, deg):
@@ -59,7 +60,11 @@ class Pose:
             else:
                 pD = D[parent]
                 H[name] = H[parent] + pD @ (head - self.j[parent][0])
-            if name in self.fixed:
+            if 'ForeArmTwist' in name and parent in self.twist:
+                # first-person arms only: the sleeve takes the wrist's twist a little at a time, not all at the elbow
+                axis, ang = self.twist[parent]
+                D[name] = rot(axis, -ang * (1 - 0.5 * int(name[-1]))) @ pD
+            elif name in self.fixed:
                 D[name] = self.fixed[name]
             elif name in self.local:
                 D[name] = pD @ self.local[name]
@@ -102,6 +107,7 @@ class Pose:
                 new_n = -new_n
         self.fixed[B + upper] = aim_basis(self.rest(lower) - self.rest(upper), rest_n, elbow - a, new_n)
         self.fixed[B + lower] = aim_basis(self.rest(end) - self.rest(lower), rest_n, wrist - elbow, new_n)
+        self.twist.pop(B + lower, None)
         return elbow, wrist
 
     def hand_rest(self, S):
@@ -126,6 +132,7 @@ class Pose:
             b = b - axis * np.dot(b, axis)
             ang = np.arctan2(np.dot(np.cross(unit(a), unit(b)), axis), np.dot(unit(a), unit(b)))
             self.fixed[fore] = rot(axis, ang * share) @ self.fixed[fore]
+            self.twist[fore] = (axis, ang * share + self.twist.get(fore, (axis, 0))[1])
 
     def fingers(self, S, curls, thumb):
         """curls: per finger (base, middle, tip, spread); thumb: (swing, across, roll, middle, tip). Degrees."""
@@ -298,12 +305,19 @@ GRIP_START = {
 INDEX_SAFE = (-0.0215, -0.040, 0.020)    # trigger finger straight along the receiver
 INDEX_FIRE = (-0.004, -0.006, -0.016)    # pad on the trigger
 THUMB_LEFT = (0.036, -0.300, 0.042)      # support thumb laid forward along the handguard
+# seen from outside (the third-person soldier) the hand goes further out and wraps up round the handguard
+LEFT_WRAP = ((0.050, -0.280, 0.000), (-0.62, -0.75, 0.10), (-0.55, 0.10, 0.83))
+THUMB_WRAP = (0.038, -0.380, 0.060)
+# first person only: hand turned onto the side of the handguard, so the shooter sees fingers beside the thumb
+# (an under-grip hides them behind the sleeve; a grip over the top hid the muzzle)
+SIDE_LEFT = ((0.070, -0.165, -0.015), (-0.30, -0.80, 0.52), (-0.90, 0.05, 0.42))
+SIDE_THUMB = (0.036, -0.270, 0.060)
 
 
 class HandFit:
     """Search wrist and finger angles until the glove lies on the rifle without going into it."""
 
-    def __init__(self, body, S, index_target=None):
+    def __init__(self, body, S, index_target=None, grip_start=None, thumb_to=None):
         self.body, self.S = body, S
         self.target = None if index_target is None else np.array(index_target)
         # the glove and whatever armour rides on it (knuckle guards may be merged into the kit mesh)
@@ -325,8 +339,9 @@ class HandFit:
         self.groups += [(np.flatnonzero(main == f'Thumb{k}'), w) for k, w in ((2, 1.0), (3, 1.2))]
         self.tip = np.flatnonzero(main == 'Index3')
         self.thumb_tip = np.flatnonzero(main == 'Thumb3')
-        self.thumb_target = np.array(THUMB_LEFT) if S == 'Left' else None
-        start, fwd, palm = (np.array(v, float) for v in GRIP_START[S])
+        side = S == 'Left' and getattr(body, 'name', None) == 'arms'
+        self.thumb_target = np.array(thumb_to or (SIDE_THUMB if side else THUMB_LEFT)) if S == 'Left' else None
+        start, fwd, palm = (np.array(v, float) for v in (grip_start or (SIDE_LEFT if side else GRIP_START[S])))
         self.start = start
         self.R0 = aim_basis(f0, n0, fwd, palm)
         self.sub = {n: (h, t, par if par.startswith(B + S + 'Hand') else None)
@@ -423,8 +438,10 @@ class HandFit:
         return best, x
 
 
-def arm(p, S, wrist, hand_R, prefer, obstacles=None, share=0.6):
-    """Put the wrist where asked, choosing the elbow nearest `prefer` that neither kinks the wrist nor buries the arm."""
+def arm(p, S, wrist, hand_R, prefer, obstacles=None, share=0.6, low=None):
+    """Put the wrist where asked, choosing the elbow nearest `prefer` that neither kinks the wrist nor buries the arm.
+
+    `low` is a height the elbow should stay under, so a resting arm hangs instead of winging out."""
     f0, _ = p.hand_rest(S)
     prefer = unit(prefer)
     # the collarbone comes forward when the arm alone will not get there
@@ -444,6 +461,8 @@ def arm(p, S, wrist, hand_R, prefer, obstacles=None, share=0.6):
         straight = p.fixed[B + S + 'ForeArm'] @ f0   # where the hand would point with the wrist relaxed
         bend = np.degrees(np.arccos(np.clip(np.dot(straight, hand_R @ f0), -1, 1)))
         cost = (swivel / 40) ** 2 + (max(bend - 15, 0) / 15) ** 2
+        if low is not None:
+            cost += (max(elbow[2] - low, 0) / 0.035) ** 2
         if obstacles is not None and len(obstacles):
             _, H = p.solve()
             for a, b, r in ((H[B + S + 'Arm'], elbow, 0.040), (elbow, w, 0.030)):

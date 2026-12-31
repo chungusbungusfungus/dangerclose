@@ -95,11 +95,49 @@ def glove_maps(tmp, pos, uv, tris, person):
     grime = tex.smooth(0.052, 0.018, dtip) * 0.45 + tex.smooth(0.55, 0.8, tex.fbm(P, 24, 4, 15)) * 0.3
     col = tex.mix(col, [0.16, 0.12, 0.08], grime)
     col *= (0.85 + 0.3 * tex.noise3(P, 300, 14))[..., None]
+    if person.name == 'arms':  # seen at arm's length: each finger needs its own panels to read as a finger
+        col, height = _finger_panels(J, P, col, height)
     d, n, r = tmp / 'glove.jpg', tmp / 'glove_n.jpg', tmp / 'glove_r.jpg'
     tex.save(d, col)
     tex.save(n, tex.normal_map(height.astype(np.float32), 1.5))
     tex.save(r, np.dstack([0.85 - leather * 0.28 - wear * 0.1] * 3))
     return d, n, r
+
+
+def _finger_panels(J, P, col, height):
+    """Dark side gussets with pale stitched edges, coyote backs, and flex creases at every knuckle."""
+    P = P.astype(np.float32)
+    best = np.full(P.shape[:2], 1.0, np.float32)
+    side, joint = best.copy(), best.copy()
+    for S in ('Left', 'Right'):
+        h = J[f'mixamorig:{S}Hand'][0]
+        bases = [J[f'mixamorig:{S}Hand{f}1'][0] for f in ('Index', 'Middle', 'Ring', 'Pinky')]
+        n = np.cross(bases[0] - bases[3], bases[1] - h)
+        n /= np.linalg.norm(n)
+        if n[2] < 0:
+            n = -n
+        for f in ('Thumb', 'Index', 'Middle', 'Ring', 'Pinky'):
+            for k in (1, 2, 3):
+                a, b = (np.asarray(x, np.float32) for x in J[f'mixamorig:{S}Hand{f}{k}'][:2])
+                ab = b - a
+                t = np.clip((P - a) @ ab / (ab @ ab), 0, 1)
+                radial = P - a - t[..., None] * ab
+                d = np.linalg.norm(radial, axis=-1)
+                near = (d < best) & (d < 0.017)
+                lift = (radial @ n.astype(np.float32)) / (d + 1e-6)
+                best = np.where(near, d, best)
+                side = np.where(near, np.abs(lift + 0.05), side)
+                joint = np.where(near & (k > 1), np.abs((P - a) @ (ab / np.linalg.norm(ab))), joint)
+    finger = best < 0.017
+    back = finger & (col[..., 0] > 0.22)
+    col = np.where(back[..., None], col * 1.18, col)
+    gusset = tex.smooth(0.50, 0.36, side) * finger
+    col = tex.mix(col, [0.075, 0.062, 0.045], gusset * 0.85)
+    piping = finger * np.exp(-((side - 0.52) / 0.055) ** 2)
+    col = tex.mix(col, [0.52, 0.45, 0.31], piping * 0.75)
+    crease = finger * np.exp(-((joint - 0.0012) / 0.0014) ** 2)
+    col *= (1 - 0.4 * crease)[..., None]
+    return col, height + piping * 0.9 - gusset * 0.5 - crease * 1.2
 
 
 # ---------------------------------------------------------------- fitting
@@ -685,8 +723,12 @@ def cuffs(ctx):
             o = slab(name, np.array(grid_i), go, mat, 0.0016)
             ctx.stitch(o, *inset_lines(go, 0.0035)[:2])
             return o
-        parts = [ring(0.050, 0.036, -0.001, f'cuff{S}', ctx.cover), ring(0.050, 0.018, 0.0035, f'cufftab{S}', ctx.velcro, 45, 135),
-                 ring(0.008, 0.022, -0.0015, f'glovecuff{S}', ctx.web), ring(0.008, 0.010, 0.003, f'glovestrap{S}', ctx.pad, 30, 190)]
+        if ctx.person.name == 'arms':  # up close: one broad hemmed cuff with its closing tab, not a pair of cords
+            parts = [ring(0.050, 0.062, 0.0048, f'cuff{S}', ctx.cover), ring(0.050, 0.034, 0.0085, f'cufftab{S}', ctx.velcro, 40, 150),
+                     ring(0.006, 0.030, 0.0015, f'glovecuff{S}', ctx.web), ring(0.008, 0.016, 0.0050, f'glovestrap{S}', ctx.pad, 30, 190)]
+        else:
+            parts = [ring(0.050, 0.036, -0.001, f'cuff{S}', ctx.cover), ring(0.050, 0.018, 0.0035, f'cufftab{S}', ctx.velcro, 45, 135),
+                     ring(0.008, 0.022, -0.0015, f'glovecuff{S}', ctx.web), ring(0.008, 0.010, 0.003, f'glovestrap{S}', ctx.pad, 30, 190)]
         rigid_all(ctx, parts, f'{S}ForeArm')
 
 
@@ -1323,11 +1365,59 @@ def _folds(ctx, P):
         phase = (q @ axis + (q @ side) * 0.35 + wob * 0.055) / step * 2 * math.pi + i * 1.7
         ridge = (0.5 + 0.5 * np.sin(phase)) ** 2.5 - 0.3   # narrow ridges, broad troughs
         h += w * ridge * amp * 1.45 * (0.55 + 0.9 * tex.noise3(P, 22, 70 + i))
+    if ctx.person.name == 'arms':
+        h = h * 0.5 + _sleeve_folds(ctx, P)
     return h
+
+
+def _sleeve(J, S, P):
+    """Metres down the forearm from the elbow, angle round it, and how much a point belongs to this arm."""
+    a, b = (np.asarray(J[f'mixamorig:{S}{k}'][0], np.float32) for k in ('ForeArm', 'Hand'))
+    length = np.linalg.norm(b - a)
+    axis = (b - a) / length
+    q = P - a
+    s = q @ axis
+    radial = q - s[:, None] * axis
+    u = np.cross(axis, (0, 0, 1.0))
+    u /= np.linalg.norm(u)
+    v = np.cross(axis, u)
+    own = tex.smooth(0.13, 0.08, np.linalg.norm(radial, axis=1))
+    return s, np.arctan2(radial @ v, radial @ u), length, own
+
+
+def _sleeve_folds(ctx, P):
+    """The folds a soldier's sleeve really has: bunched at the elbow, stacked above the cuff, twisting between."""
+    h = np.zeros(len(P), np.float32)
+    wob = (tex.fbm(P, 18, 3, 81) - 0.5).astype(np.float32)
+    slow = tex.noise3(P, 13, 82)
+    ridge = lambda phase: (0.5 + 0.5 * np.cos(phase)) ** 3 - 0.31
+    for i, S in enumerate(('Left', 'Right')):
+        s, th, length, own = _sleeve(ctx.person.joints, S, P)
+        own = own * tex.smooth(length - 0.055, length - 0.095, s)
+        elbow = np.exp(-(s / 0.13) ** 2)
+        h += own * elbow * ridge((s + 0.016 * np.sin(th * 2 + i) + wob * 0.05) / 0.048 * 2 * math.pi) * 0.015
+        stack = np.exp(-((s - (length - 0.105)) / 0.045) ** 2)
+        h += own * stack * ridge((s + 0.010 * np.sin(th + 2 * i) + wob * 0.035) / 0.036 * 2 * math.pi) * 0.012
+        mid = tex.smooth(0.0, 0.08, s) * tex.smooth(length - 0.07, length - 0.13, s)
+        h += own * mid * ridge(th * 2 + s * 18 + wob * 6 + i) * 0.004 * (0.4 + 1.2 * slow)
+        upper = np.exp(-((s + 0.14) / 0.09) ** 2)
+        own = own * tex.smooth(length - 0.06, length - 0.10, s)
+        h += own * upper * ridge((s + 0.022 * np.sin(th + i) + wob * 0.06) / 0.055 * 2 * math.pi) * 0.008
+    return h.astype(np.float32)
 
 
 def crease_uniform(ctx, cloth, kit_bvh, subdivide=True):
     me = cloth.data
+    arms = ctx.person.name == 'arms'
+    if arms:  # fine enough to hold a fold; and shade it by the gear only, not by the cloth's own old surface
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.subdivide_edges(bm, edges=[e for e in bm.edges if e.calc_length() > 0.017], cuts=1, use_grid_fill=True)
+        bm.to_mesh(me)
+        bm.free()
+        kit = bpy.data.objects.get('arms_kit') or bpy.data.objects[f'{ctx.person.name}_kit']
+        kit.data.calc_loop_triangles()
+        kit_bvh = bl.bvh([v.co for v in kit.data.vertices], [list(t.vertices) for t in kit.data.loop_triangles])
     if subdivide:
         bm = bmesh.new()
         bm.from_mesh(me)
@@ -1394,6 +1484,20 @@ def crease_uniform(ctx, cloth, kit_bvh, subdivide=True):
     q = P * np.float32(math.pi / 0.0075)
     rip = np.max(tex.smooth(0.82, 1.0, np.abs(np.cos(q))) * (1 - np.abs(N)) ** 0.5, axis=1)
     height += rip * 0.18
+    if arms:  # felled seams down the sleeve, and the stitched hem of a reinforced elbow
+        for S in ('Left', 'Right'):
+            s, th, length, own = _sleeve(ctx.person.joints, S, P)
+            for at in (1.25, -2.0):
+                off = np.abs(np.angle(np.exp(1j * (th - at)))) * 0.045
+                seam = own * tex.smooth(-0.22, -0.18, s) * tex.smooth(length - 0.03, length - 0.06, s)
+                height += seam * (np.exp(-((off - 0.004) / 0.002) ** 2) * 1.6 - np.exp(-(off / 0.0017) ** 2) * 1.4)
+                stitch = seam * np.exp(-((off - 0.0085) / 0.0011) ** 2) * ((s % 0.0075) < 0.0055)
+                height -= stitch * 0.9
+                col[mask] *= (1 - 0.3 * stitch - 0.25 * seam * np.exp(-(off / 0.002) ** 2))[:, None]
+            patch = own * tex.smooth(0.085, 0.08, s) * tex.smooth(-0.075, -0.07, s) * tex.smooth(1.15, 1.05, np.abs(th + 1.0))
+            edge = own * np.exp(-((s - 0.077) / 0.0016) ** 2) * (np.abs(th + 1.0) < 1.1)
+            height += patch * 1.2 - edge * 1.0
+            col[mask] *= (1 - 0.14 * patch - 0.3 * edge)[:, None]
     full_h = np.zeros((size, size), np.float32)
     full_h[mask] = height
     dn = tex.normal_map(full_h, density / 1000 * 0.75)[..., :3] * 2 - 1
@@ -1401,7 +1505,7 @@ def crease_uniform(ctx, cloth, kit_bvh, subdivide=True):
     n /= np.linalg.norm(n, axis=-1, keepdims=True) + 1e-9
 
     c = col[mask]
-    c *= (1 + np.clip(fold * 45, -0.24, 0.16) + (fine ** 3 - 0.3) * 0.14 + rip * 0.05)[:, None]
+    c *= (1 + np.clip(fold * (24 if arms else 45), -0.24, 0.16) + (fine ** 3 - 0.3) * 0.14 + rip * 0.05)[:, None]
     J = ctx.person.joints
     sweat = np.zeros(len(P), np.float32)
     for key, reach in (('Neck', 0.11), ('LeftArm', 0.09), ('RightArm', 0.09), ('Spine1', 0.13)):
