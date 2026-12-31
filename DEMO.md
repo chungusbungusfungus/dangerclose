@@ -38,12 +38,15 @@ The plan for this leg, as built:
   the ready/aim pose), turn legs toward travel, reverse when backing.
 - `play.bat` for the Omen (Node 22+, `npm ci` if needed, `npm start`).
 
-## Leg 2: what still looks fake
-- Falls: small Verlet ragdoll in the view (ground and sim boxes), thrown by the shot's direction.
-- Reload: left-arm two-bone IK plus the `rifle_magazine` node coming out and back.
-- Sound: synthesised gunfire, reload, groans, hits, wind (`audio/`).
-- Speed: simplify building meshes (most of 14-15M triangles a frame); make `?quality=low` cut them.
+## Leg 2: what still looks fake (done)
+- Falls: Verlet ragdoll (`characters/ragdoll.ts`, `fall.ts`), thrown by the shot; ground and sim boxes.
+- Reload: left-arm IK and the magazine out and back (`characters/reload.ts`), first person and other soldiers.
+- Sound: synthesised (`audio/sound.ts`); M mutes.
+- Soldiers side-step and back-step (no more hip twist and lunge).
+- Speed: in a 30-zombie view, 11.9M to 7.6M triangles a frame; `?quality=low` 9.6M to 5.3M, 0.8 resolution.
+- Web page updated (`tools/web/README.md`). 29 tests pass.
 
 ## Leg 3: prove it and show Nathan
-`tools/clip.ts <dir> <script.mjs> ['&query']` records headless play (about 3-5 s a frame; 960x540, 12 fps).
-Send a short clip, say plainly what still looks fake or is untested, ask for his frame rate (backquote key).
+Nathan cancelled a long headless recording: send a few screenshots and the link, not a clip. Play it through
+headless (a couple of waves, die, restart, overhead and back, night, `?quality=low`), fix what breaks, say plainly
+what still looks fake or is untested (list in `STATUS.md`), and ask for his frame rate (backquote key) on the Omen.

@@ -15,18 +15,24 @@ Rewrite this file at the end of every work session. Keep it under one page.
 - New art is in the game: street built from the sim's boxes (`buildings/level.ts`), animated soldiers and dead (`view-overseer/actors.ts`, `characters/animate.ts`), first-person arms and rifle, game lighting. `tools/clip.ts` records scripted play.
 
 ## Next
-`DEMO.md` leg 1 is done: a playable one-block demo (`npm start` or `play.bat`; old battle at `?mode=battle`), also a
-private web page (`tools/web/README.md`). **Now leg 2.**
-1. Nathan plays it: frame rate (backquote), mouse aim, how it feels.
-2. Leg 2, then leg 3. After the demo: the old list (look shots, look gate).
+`DEMO.md` legs 1 and 2 are done: a playable one-block demo (`npm start` or `play.bat`; old battle at
+`?mode=battle`), also a private web page (`tools/web/README.md`). **Now leg 3.**
+1. Nathan plays it: frame rate (backquote), mouse aim, sound, how it feels.
+2. Leg 3. After the demo: the old list (look shots, look gate).
 
 ## Broken or unproven
-- No frame rate measured (no GPU here); checked only in headless WebGL2. Mid-fight it draws about 2,000-2,500 calls and 14-15M triangles a frame, mostly buildings (not simplified yet). `?quality=low` does not lower that.
-- Motion is computed in code, not captured: feet slide, the fallen are stiff and can overlap or pass into walls and sandbags, reload is only a tilt, no throw/crouch/aim up and down for other soldiers.
+- No frame rate measured (no GPU here); only headless WebGL2. A 30-zombie view draws about 2,000 calls and 7.6M
+  triangles a frame (`?quality=low`: 1,600 and 5.3M).
+- Sound has never been heard by a person: each one was only checked to make a signal.
+- Falls: bodies pass through each other and the living; a dead soldier's rifle stays stuck to the hand; seen only
+  in a few screenshots (walls are covered by a test, not looked at).
+- Reload: framed for a wide screen; squadmates' reload not looked at closely.
+- Walking: feet still slide, the side step lifts the knee oddly from behind, backing steps look hurried.
+- No throw, crouch or aim up and down animation beyond the upper-body tilt.
 - Two soldier faces repeat; the machine gunner and medic carry the rifle. Zombies are eight bodies.
 - From above, soldiers are small and dark; the rings do the work.
 - Possible stutter the first time each effect appears (shaders compile then).
-- Triangles far over plan in the source models. Building look pictures predate the last merge.
+- Triangles far over plan in the source models. Building look pictures predate leg 2's lighter meshes.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
