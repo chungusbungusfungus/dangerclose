@@ -3,7 +3,7 @@ import { Quaternion } from 'three/webgpu';
 import type { Frame } from './animate.ts';
 
 export interface Clip { fps: number; frames: number; speed: number; hips: number[]; bones: Record<string, number[]> }
-export type ClipName = 'walk' | 'run' | 'march' | 'limp' | 'idle';
+export type ClipName = 'walk' | 'run' | 'march' | 'limp' | 'idle' | 'shamble' | 'zidle' | 'scratch';
 
 const P = 'mixamorig';
 export const LEGS = ['Hips', ...['Left', 'Right'].flatMap((s) => [`${s}UpLeg`, `${s}Leg`, `${s}Foot`, `${s}ToeBase`])].map((n) => P + n);

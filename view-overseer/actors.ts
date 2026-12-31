@@ -372,14 +372,17 @@ export async function createActors(world: World) {
     const near = z.attackCooldown > 0 ? 1 : 0.2 + 0.2 * Math.sin(z.id);
     const hunched = mix(a.spare, lurch, reach, near);
     const f = mix(a.pose, lurch, reach, near);
-    const gait: Clip = z.speed > 2 ? clips.run : z.id % 3 === 0 ? clips.limp : clips.walk;
+    // most drag themselves along; the quick ones run
+    const gait: Clip = z.speed > 2 ? clips.run : clips.shamble;
     const amount = Math.min(1, a.pace / 0.5);
-    a.phase += dt * (amount > 0.5 ? a.pace / gait.speed : 1);
+    // each one a little out of step with the next
+    a.phase += dt * (amount > 0.5 ? Math.min(1.6, a.pace / gait.speed) * (0.9 + (z.id % 5) * 0.05) : 1);
     f.root[0] = f.root[1] = f.root[2] = 0;
-    play(f, clips.idle, a.phase, 1);
+    play(f, clips.zidle, a.phase, 1);
     play(f, gait, a.phase, amount);
     // keep the dead man's hunch and hands over the living recording
-    for (const [names, weight] of [[UPPER_SPINE, 0.5], [ARMS, 0.7 + 0.3 * near]] as const) {
+    for (const [names, weight] of // the recording already slumps and hangs; the arms only come up to grab
+    [[UPPER_SPINE, z.speed > 2 ? 0.5 : 0.15], [ARMS, z.speed > 2 ? 0.7 : z.attackCooldown > 0 || z.id % 3 === 0 ? 0.8 : 0.1]] as const) {
       for (const name of names) {
         const to = hunched.bones[name], q = f.bones[name];
         if (!to || !q) continue;
