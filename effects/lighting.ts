@@ -17,6 +17,9 @@ export interface LightingOptions {
   radius?: number;
   /** Direction toward the sun or moon. */
   sunDirection?: Vector3;
+  /** How far from the camera the sun casts shadows, and where the sharp cascade ends. A game camera that
+   *  moves between heights changes these and calls `cascades.updateFrustums()`. */
+  reach?: { far: number; near: number };
 }
 
 // Skies are Poly Haven HDRIs (see ASSETS.md). `sunU`/`sunV` is where the sun or moon sits in the picture.
@@ -110,9 +113,10 @@ export async function createLighting(scene: Scene, renderer: WebGPURenderer, tim
   // Cascades follow the camera instead, fine close up and reaching down the street.
   sun.shadow.mapSize.set(quality.shadowMap / 2, quality.shadowMap / 2);
   Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: 1, far: 250 });
+  const reach = opts.reach ?? { far: SHADOW_REACH, near: 9 };
   const cascades = new CSMShadowNode(sun, {
-    cascades: 2, maxFar: SHADOW_REACH, lightMargin: 45, mode: 'custom',
-    customSplitsCallback: (_n: number, _near: number, far: number, breaks: number[]) => breaks.push(9 / far, 1),
+    cascades: 2, maxFar: reach.far, lightMargin: 45, mode: 'custom',
+    customSplitsCallback: (_n: number, _near: number, far: number, breaks: number[]) => breaks.push(reach.near / far, 1),
   });
   cascades.fade = true;
   (sun.shadow as DirectionalLightShadow & { shadowNode?: CSMShadowNode }).shadowNode = cascades;
@@ -133,5 +137,5 @@ export async function createLighting(scene: Scene, renderer: WebGPURenderer, tim
   const flat = new Vector3(dir.x, 0, dir.z).normalize();
   helper(s.bounceColour, s.bounceI, flat.clone().applyAxisAngle(new Vector3(0, 1, 0), -0.9).setY(0.12));
   helper(s.rimColour, s.rimI, flat.clone().negate().setY(0.3));
-  return { sun };
+  return { sun, cascades, reach };
 }

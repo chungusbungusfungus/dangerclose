@@ -6,31 +6,31 @@ import { createOverseerCamera, type Pose } from '../view-overseer/camera.ts';
 import { createViewModel, firstPersonPose } from '../view-firstperson/firstPerson.ts';
 import { createHud } from '../ui/hud.ts';
 import { createPerfDisplay } from '../ui/perf.ts';
+import { createPost } from '../effects/post.ts';
+import { setQuality, type Tier } from '../effects/quality.ts';
 import { backendName } from './renderer.ts';
 
 const SWITCH_SECONDS = 0.7;
 
-export function startGame(renderer: WebGPURenderer) {
+export async function startGame(renderer: WebGPURenderer) {
   const canvas = renderer.domElement;
-  let seed = Number(new URLSearchParams(location.search).get('seed')) || 1;
+  const params = new URLSearchParams(location.search);
+  let seed = Number(params.get('seed')) || 1;
+  // ?time=night, ?quality=low (weaker laptops) or ultra; ?manual waits for frame() calls, for recording
+  const time = params.get('time') === 'night' ? 'night' : 'day';
+  const tier = (['low', 'high', 'ultra'].includes(params.get('quality')!) ? params.get('quality') : 'high') as Tier;
+  setQuality(tier);
   let game = new Game(seed);
-  let view = createWorldView(game.world);
+  const view = await createWorldView(renderer, game.world, time);
   const camera = new PerspectiveCamera(40, innerWidth / innerHeight, 1, 500);
   const overseer = createOverseerCamera();
-  const viewModel = createViewModel(camera);
+  const viewModel = await createViewModel(camera, time);
   view.scene.add(camera);
+  const render = createPost(renderer, view.scene, camera);
 
   const restart = () => {
-    view.scene.traverse((o) => {
-      const mesh = o as { geometry?: { dispose(): void }; material?: { dispose?(): void } };
-      if (o === camera || o.parent === camera) return;
-      mesh.geometry?.dispose();
-      mesh.material?.dispose?.();
-    });
-    view.scene.remove(camera);
     game = new Game(++seed);
-    view = createWorldView(game.world);
-    view.scene.add(camera);
+    view.reset(game.world);
     focusSeen = -1;
     subject = null;
     switching = 1;
@@ -134,11 +134,9 @@ export function startGame(renderer: WebGPURenderer) {
     camera.updateProjectionMatrix();
   });
 
-  let last = performance.now();
-  renderer.setAnimationLoop(() => {
-    const now = performance.now();
-    const dt = Math.min(0.2, (now - last) / 1000);
-    last = now;
+  let lens = 0;
+  const muzzle = new Vector3();
+  const frame = (dt: number) => {
     const k = (c: string) => (game.keys.has(c) ? 1 : 0);
 
     if (game.mode === 'first') {
@@ -167,18 +165,13 @@ export function startGame(renderer: WebGPURenderer) {
     }
 
     const driven = game.mode === 'first' ? game.controlled : undefined;
-    view.update(dt, {
-      group: game.selectedGroup, unit: game.selectedUnit, overseer: !driven,
-      // Hide your own body once the camera is nearly inside it.
-      hidden: driven && switching > 0.7 ? driven.id : null,
-    });
-
     if ((driven?.id ?? null) !== subject) {
       subject = driven?.id ?? null;
       from = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov, near: camera.near };
       switching = 0;
     }
     const high = overseer.pose(dt);
+    // the soldier's smoothed place is updated below; the sim's own is used on the very first frame
     const to = driven ? firstPersonPose(view.unitPosition(driven.id), game.look.yaw, game.look.pitch) : high;
     switching = Math.min(1, switching + dt / SWITCH_SECONDS);
     const s = switching * switching * (3 - 2 * switching);
@@ -199,12 +192,39 @@ export function startGame(renderer: WebGPURenderer) {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     viewModel.update(game.world, driven && switching > 0.8 ? driven : undefined, dt);
+    camera.updateMatrixWorld(true);
+    view.update(dt, {
+      group: game.selectedGroup, unit: game.selectedUnit, overseer: !driven,
+      // Hide your own body once the camera is nearly inside it.
+      hidden: driven && switching > 0.7 ? driven.id : null,
+    }, camera, driven && switching > 0.8 ? viewModel.muzzle(muzzle) : null);
+
+    // Shadows and the cut-off southern blocks follow the camera up and down.
+    const above = !driven || switching < 0.5;
+    view.cutaway(above);
+    const { cascades, reach } = view.lighting;
+    const shape = camera.fov + camera.near * 1000;
+    if (cascades.camera && Math.abs(shape - lens) > 0.5) {
+      lens = shape;
+      Object.assign(reach, above ? { far: 130, near: 55 } : { far: 60, near: 9 });
+      cascades.maxFar = reach.far;
+      cascades.updateFrustums();
+    }
 
     hud.update(project, locked());
-    renderer.render(view.scene, camera);
+    render();
     perf.frame({ simMs, zombies: game.world.zombies.filter((z) => z.alive).length });
-  });
+  };
+  if (!params.has('manual')) {
+    let last = performance.now();
+    renderer.setAnimationLoop(() => {
+      const now = performance.now();
+      const dt = Math.min(0.2, (now - last) / 1000);
+      last = now;
+      frame(dt);
+    });
+  }
 
   // Read by the browser checks.
-  return { get game() { return game; }, project, camera, get switching() { return switching; } };
+  return { get game() { return game; }, project, camera, frame, get switching() { return switching; } };
 }

@@ -7,7 +7,7 @@ import {
 } from 'three/webgpu';
 import {
   float, materialColor, mix, mx_fractal_noise_float, mx_noise_float, normalView, positionViewDirection,
-  positionWorld, reflector, smoothstep, texture, vec2, vec3,
+  positionWorld, reflector, smoothstep, step, texture, vec2, vec3,
 } from 'three/tsl';
 import { random } from './index.ts';
 import { tex } from './materials.ts';
@@ -18,7 +18,7 @@ const inside = (v: Node<'float'>, centre: number, half: number) => smoothstep(ha
 /** Holes in the tar: x, z, radius. */
 const POTHOLES: [number, number, number][] = [[-1.7, -5.6, 0.75], [2.9, -11.5, 0.55], [-3.3, -19, 0.9], [1.1, -30, 1.3], [3.2, 4.1, 0.5], [-2.2, 10.2, 0.45], [-12.5, 2.4, 0.7]];
 
-async function road(crossZ: number, wet: number) {
+export async function road(crossZ: number, wet: number, secondX?: number) {
   const m = new MeshStandardNodeMaterial({ roughness: 1 });
   const p = positionWorld;
   const TILE = 3;
@@ -37,7 +37,8 @@ async function road(crossZ: number, wet: number) {
   let colour = albedo.rgb.mul(broad).mul(mix(float(0.92), float(0.55), patch));
   // road paint, worn through where tyres run
   const wear = smoothstep(-0.25, 0.35, mx_fractal_noise_float(p.mul(2.6), 4).add(mx_noise_float(p.mul(21)).mul(0.35)));
-  const x = p.x, z = p.z;
+  // markings are measured from whichever north-south street is nearer
+  const x = secondX === undefined ? p.x : p.x.sub(step(secondX / 2, p.x).mul(secondX)), z = p.z;
   const nearCross = smoothstep(5.0, 5.2, z.sub(crossZ).abs());
   const centre = inside(x, 0.11, 0.055).add(inside(x, -0.11, 0.055)).mul(smoothstep(8.6, 8.8, z.sub(crossZ).abs()));
   colour = mix(colour, vec3(0.55, 0.36, 0.05), centre.mul(wear).mul(0.92));
@@ -108,7 +109,7 @@ function worldUV(g: BoxGeometry): BoxGeometry {
   return g;
 }
 
-async function paving() {
+export async function paving() {
   const m = new MeshStandardNodeMaterial({ roughness: 1 });
   m.map = await tex('ph/concrete_pavement_diff.jpg', true, [1 / 1.8, 1 / 1.8]);
   m.normalMap = await tex('ph/concrete_pavement_nor.jpg', false, [1 / 1.8, 1 / 1.8]);
@@ -200,7 +201,15 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
     for (let i = 0; i < 9; i++) add(new Mesh(new BoxGeometry(0.42, 0.02, 0.034), iron), x, 0.008, z - 0.36 + i * 0.09);
     for (const dx of [-0.21, 0, 0.21]) add(new Mesh(new BoxGeometry(0.035, 0.024, 0.8), iron), x + dx, 0.008, z);
   }
-  // litter: torn paper, grit and broken brick, leaves
+  await litter(group, crossZ);
+  await debris(group, crossZ);
+  group.add(poles());
+  return group;
+}
+
+/** Torn paper, grit and broken brick, leaves. */
+export async function litter(group: Group, crossZ: number) {
+  const rnd = random(78);
   const scatter = (geo: PlaneGeometry | IcosahedronGeometry, mat: MeshStandardNodeMaterial, n: number, place: (o: Object3D) => void) => {
     const mesh = new InstancedMesh(geo, mat, n);
     const o = new Object3D();
@@ -246,13 +255,10 @@ export async function createStreet(opts: StreetOptions = {}): Promise<Group> {
     o.rotation.set(-Math.PI / 2 + (rnd() - 0.5) * 0.3, (rnd() - 0.5) * 0.3, rnd() * 6.3);
     o.scale.set(0.5 + rnd(), 0.3 + rnd() * 0.6, 1);
   });
-  await debris(group, crossZ);
-  group.add(poles());
-  return group;
 }
 
 /** Broken masonry, fallen bricks and window glass, heaped where things have been hit. */
-async function debris(group: Group, crossZ: number) {
+export async function debris(group: Group, crossZ: number) {
   const rnd = random(911);
   const lump = (source: BufferGeometry, rough: number) => {
     const g = source.clone();
@@ -329,7 +335,7 @@ async function debris(group: Group, crossZ: number) {
 }
 
 /** Leaning utility poles, sagging wires and a dead traffic signal: what hangs between the roofs. */
-function poles(): Group {
+export function poles(): Group {
   const group = new Group();
   const wood = new MeshStandardNodeMaterial({ color: 0x3b2c20, roughness: 0.95 });
   wood.colorNode = materialColor.mul(mx_fractal_noise_float(positionWorld.mul(vec3(14, 1.2, 14)), 4).mul(0.6).add(1));

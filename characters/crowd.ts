@@ -72,7 +72,7 @@ export function bake(character: Character): Baked {
  * Far off they are far thinner than a pixel, so every `keep`th one is drawn, that much wider, in two
  * segments instead of four: the same cover on screen.
  */
-function fewerStrands(g: BufferGeometry, keep: number): BufferGeometry {
+export function fewerStrands(g: BufferGeometry, keep: number): BufferGeometry {
   const VERTS = 10, strands = g.attributes.position.count / VERTS;
   if (!Number.isInteger(strands)) return g;
   const source = g.attributes.position;

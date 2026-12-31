@@ -1,53 +1,87 @@
-// The camera behind a soldier's eyes, with the gray-box gun in its hands.
-import { BoxGeometry, Euler, Group as Node3, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, Vector3, type PerspectiveCamera } from 'three/webgpu';
+// The camera behind a soldier's eyes, with the finished arms and rifle in front of it.
+import {
+  Euler, Group as Node3, PointLight, Quaternion, Vector3, type PerspectiveCamera, type SkinnedMesh,
+} from 'three/webgpu';
 import { EYE_HEIGHT, type Unit, type World } from '../sim/index.ts';
 import type { Pose } from '../view-overseer/camera.ts';
+import { loadCharacter } from '../characters/load.ts';
+import { frame, mix } from '../characters/animate.ts';
+import { loadRifle } from '../weapons/rifle.ts';
+import { muzzleFlash } from '../effects/combat.ts';
+import type { TimeOfDay } from '../effects/lighting.ts';
 
 export function firstPersonPose(position: { x: number; z: number }, yaw: number, pitch: number): Pose {
   return {
     position: new Vector3(position.x, EYE_HEIGHT, position.z),
     quaternion: new Quaternion().setFromEuler(new Euler(pitch, yaw, 0, 'YXZ')),
-    fov: 70,
-    near: 0.05,
+    fov: 62,
+    near: 0.03,
   };
 }
 
-export function createViewModel(camera: PerspectiveCamera) {
-  const root = new Node3();
-  const dark = new MeshStandardMaterial({ color: 0x2b2e33, roughness: 0.7 });
-  const arm = new MeshStandardMaterial({ color: 0x70757c, roughness: 0.9 });
-  const geometry = new BoxGeometry(1, 1, 1);
-  const part = (w: number, h: number, d: number, x: number, y: number, z: number, m: MeshStandardMaterial | MeshBasicMaterial) => {
-    const mesh = new Mesh(geometry, m);
-    mesh.scale.set(w, h, d);
-    mesh.position.set(x, y, z);
-    root.add(mesh);
-    return mesh;
-  };
-  part(0.07, 0.1, 0.5, 0, 0, -0.1, dark);                // receiver
-  const barrel = part(0.03, 0.03, 0.34, 0, 0.015, -0.5, dark);
-  part(0.02, 0.05, 0.03, 0, 0.075, -0.3, dark);          // sight
-  const magazine = part(0.05, 0.16, 0.08, 0, -0.11, -0.12, dark);
-  part(0.09, 0.09, 0.45, 0.06, -0.12, 0.14, arm);
-  part(0.09, 0.09, 0.45, -0.1, -0.1, -0.12, arm).rotation.y = -0.45;
-  const flash = part(0.09, 0.09, 0.09, 0, 0.015, -0.72, new MeshBasicMaterial({ color: 0xffd070 }));
+export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay) {
+  const arms = await loadCharacter('arms');
+  const rifle = await loadRifle();
+  const { hip, fire } = arms.poses;
+  const body = new Node3(), view = new Node3(), root = new Node3();
+  body.add(arms.group, rifle.group);
+  view.add(body);
+  view.rotation.y = Math.PI;
+  root.add(view);
   camera.add(root);
+  const flash = muzzleFlash(new Vector3(0, 0.018, 0.045), new Vector3(0, 0, 1), 0.4, 2, 0);
+  rifle.muzzle.add(flash);
+  // always lit at some strength (zero when unused), so nothing is rebuilt when it fires
+  const light = new PointLight(0xffb468, 0, 7, 2);
+  light.position.set(0.1, -0.05, -1);
+  const fill = new PointLight(time === 'day' ? 0xdfe6f2 : 0x8fa4d0, 0, 1.8, 2);
+  fill.position.set(0.45, 0.25, 0.05);
+  camera.add(light, fill);
+  root.traverse((o) => {
+    (o as SkinnedMesh).frustumCulled = false;
+  });
 
-  let kick = 0;
-  let lastShot = 0;
+  const posed = frame();
+  const q = new Quaternion(), to = new Vector3();
+  let kick = 0, lastShot = 0, raise = 0, bob = 0, reload = 0;
+  let last: { x: number; z: number } | null = null;
   return {
+    /** Where the gun ends, in the world. */
+    muzzle(into: Vector3) {
+      return rifle.muzzle.getWorldPosition(into);
+    },
     update(world: World, unit: Unit | undefined, dt: number) {
       root.visible = !!unit;
-      if (!unit) return;
+      if (!unit) {
+        light.intensity = fill.intensity = 0;
+        last = null;
+        return;
+      }
+      fill.intensity = time === 'day' ? 0.9 : 0.5;
       const shot = world.events.findLast((e) => e.type === 'shot' && e.by === unit.id);
-      if (shot && shot.tick !== lastShot) { lastShot = shot.tick; kick = 1; }
-      kick = Math.max(0, kick - dt * 10);
-      const reloading = unit.reloadTicks > 0;
-      root.position.set(0.19, -0.2 - (reloading ? 0.14 : 0), -0.42 + kick * 0.04);
-      root.rotation.set(reloading ? -0.5 : kick * 0.05, 0, reloading ? 0.4 : 0);
-      magazine.visible = !reloading;
-      barrel.visible = true;
+      if (shot && shot.tick !== lastShot) { lastShot = shot.tick; kick = 1; flash.rotation.z = Math.random() * 6.3; }
+      kick = Math.max(0, kick - dt * 9);
       flash.visible = !!shot && world.tick - shot.tick <= 1;
+      light.intensity = flash.visible ? 5 : 0;
+      // to the shoulder while firing, and for a moment after
+      raise += ((shot && world.tick - shot.tick < 24 ? 1 : 0) - raise) * Math.min(1, dt * 14);
+      reload += ((unit.reloadTicks > 0 ? 1 : 0) - reload) * Math.min(1, dt * 8);
+      const walked = last ? Math.hypot(unit.x - last.x, unit.z - last.z) : 0;
+      last = { x: unit.x, z: unit.z };
+      bob += walked * 3.6;
+      const sway = Math.min(1, walked / Math.max(dt, 1e-3) / 3);
+
+      arms.apply(mix(posed, hip, fire, raise));
+      rifle.group.position.set(...hip.rifle.position).lerp(to.set(...fire.rifle.position), raise);
+      rifle.group.quaternion.set(...hip.rifle.quaternion).slerp(q.set(...fire.rifle.quaternion), raise);
+      const eye = to.set(...hip.eye!).lerp(new Vector3(...fire.eye!), raise);
+      body.position.copy(eye).negate();
+      root.position.set(
+        Math.cos(bob / 2) * 0.008 * sway,
+        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway - reload * 0.13,
+        kick * 0.035,
+      );
+      root.rotation.set(kick * 0.028 - reload * 0.55, reload * 0.15, reload * 0.5);
     },
   };
 }

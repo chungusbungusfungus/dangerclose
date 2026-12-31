@@ -2,7 +2,7 @@ import { createRenderer } from './renderer.ts';
 import { startGame } from './play.ts';
 import { lookShots } from '../lookcheck/shots.ts';
 
-declare global { interface Window { __ready?: boolean; __error?: string; __dc?: ReturnType<typeof startGame> } }
+declare global { interface Window { __ready?: boolean; __error?: string; __dc?: Awaited<ReturnType<typeof startGame>> } }
 
 async function runShot(id: string) {
   const shot = lookShots.find((s) => s.id === id);
@@ -29,7 +29,12 @@ async function main() {
   }
   const renderer = await createRenderer(innerWidth, innerHeight);
   document.body.appendChild(renderer.domElement);
-  window.__dc = startGame(renderer);
+  const loading = document.createElement('div');
+  loading.textContent = 'Loading the street…';
+  loading.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;font-size:22px';
+  document.body.appendChild(loading);
+  window.__dc = await startGame(renderer);
+  loading.remove();
   window.__ready = true;
 }
 

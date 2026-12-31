@@ -17,6 +17,8 @@ export interface Character {
   group: Group;
   poses: Record<string, PoseData>;
   setPose(name: string): PoseData;
+  /** Set the bones from any pose data, every frame if need be. */
+  apply(pose: Pick<PoseData, 'root' | 'bones'>): void;
 }
 
 const loader = new GLTFLoader();
@@ -56,26 +58,36 @@ export async function loadCharacter(name: string): Promise<Character> {
     }
   });
 
+  // What each bone hangs from, measured now while the character has not been moved.
+  const above = new Map<Object3D, Quaternion>();
+  for (const bone of bones) {
+    const parent = bone.parent!;
+    if (!rest.has(parent)) above.set(bone, parent.getWorldQuaternion(new Quaternion()));
+  }
+  const turned = new Map<Object3D, Quaternion>(bones.map((b) => [b, new Quaternion()]));
+  const delta = new Quaternion();
+
+  const apply = (pose: Pick<PoseData, 'root' | 'bones'>) => {
+    for (const bone of bones) {
+      const r = rest.get(bone)!;
+      const d = pose.bones[bone.name];
+      const q = turned.get(bone)!.copy(r.q);
+      if (d) q.premultiply(delta.set(...d));
+      bone.quaternion.copy(turned.get(bone.parent!) ?? above.get(bone)!).invert().multiply(q);
+      bone.position.copy(r.p);
+    }
+    gltf.scene.position.set(...pose.root);
+  };
+
   return {
     group,
     poses,
+    apply,
     setPose(poseName) {
       const pose = poses[poseName];
       if (!pose) throw new Error(`${name} has no pose "${poseName}"`);
-      const world = new Map<Object3D, Quaternion>();
-      gltf.scene.position.set(0, 0, 0);
-      for (const bone of bones) {
-        const r = rest.get(bone)!;
-        const delta = pose.bones[bone.name];
-        const q = delta ? new Quaternion(...delta).multiply(r.q) : r.q.clone();
-        world.set(bone, q);
-        const parent = bone.parent!;
-        const parentQ = world.get(parent) ?? parent.getWorldQuaternion(new Quaternion());
-        bone.quaternion.copy(parentQ).invert().multiply(q);
-        bone.position.copy(r.p);
-      }
-      gltf.scene.position.set(...pose.root);
-      gltf.scene.updateMatrixWorld(true);
+      apply(pose);
+      group.updateMatrixWorld(true);
       return pose;
     },
   };
