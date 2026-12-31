@@ -11,6 +11,7 @@ import { LEGS, loadClips, play, type Clip } from '../characters/clips.ts';
 import { reloadHands } from '../characters/reload.ts';
 import { reloadProgress } from '../view-firstperson/firstPerson.ts';
 import { startFall, type Fall } from '../characters/fall.ts';
+import { quality } from '../effects/quality.ts';
 import { loadRifle, type Rifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
 import type { Unit, World, Zombie } from '../sim/index.ts';
@@ -63,7 +64,7 @@ function levelsOf(meshes: SkinnedMesh[], levels: { triangles: number }[]): Surfa
     if (!made) {
       simplified.set(g, (made = levels.map(({ triangles }, level) => {
         if (/hair_strands/.test(name)) return fewerStrands(g, 2 + level * 3);
-        const keep = Math.min(1, triangles / total);
+        const keep = Math.min(1, (triangles * quality.people) / total);
         const index = Uint32Array.from(g.index!.array);
         const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, g.attributes.position.itemSize,
           Math.floor((index.length * keep) / 3) * 3, level === 2 ? 0.06 : level === 1 ? 0.02 : 0.006);

@@ -9,7 +9,7 @@ import { createHud } from '../ui/hud.ts';
 import { createPerfDisplay } from '../ui/perf.ts';
 import { createSound } from '../audio/sound.ts';
 import { createPost } from '../effects/post.ts';
-import { setQuality, type Tier } from '../effects/quality.ts';
+import { quality, setQuality, type Tier } from '../effects/quality.ts';
 import { backendName } from './renderer.ts';
 
 const SWITCH_SECONDS = 0.7;
@@ -22,6 +22,8 @@ export async function startGame(renderer: WebGPURenderer) {
   const time = params.get('time') === 'night' ? 'night' : 'day';
   const tier = (['low', 'high', 'ultra'].includes(params.get('quality')!) ? params.get('quality') : 'high') as Tier;
   setQuality(tier);
+  renderer.setPixelRatio(quality.pixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
   // the one-block demo unless the old two-squad battle is asked for
   const scenario = { demo: params.get('mode') !== 'battle' };
   let game = new Game(seed, scenario);

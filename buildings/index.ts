@@ -3,11 +3,29 @@ import { BufferAttribute, Color, Group, InstancedMesh, Mesh, Object3D, Vector3, 
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { buildingMaterials, burlapMaterial } from './materials.ts';
+import { quality } from '../effects/quality.ts';
 import type { TimeOfDay } from '../effects/lighting.ts';
 
 export type BuildingName = 'corner_drug' | 'corner_tap' | 'row_diner' | 'row_hardware' | 'row_flats' | 'row_loft';
 
 const loader = new GLTFLoader();
+const thinned = new WeakSet<BufferGeometry>();
+
+/** Fewer triangles on the same vertices, moving no surface further than the tier allows. Once per shape. */
+function thin(geometry: BufferGeometry) {
+  if (thinned.has(geometry) || !geometry.index || quality.buildingShare >= 1) return;
+  thinned.add(geometry);
+  const index = Uint32Array.from(geometry.index.array);
+  if (index.length < 300) return;
+  const position = geometry.attributes.position;
+  const xyz = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) xyz.set([position.getX(i), position.getY(i), position.getZ(i)], i * 3);
+  const [out] = MeshoptSimplifier.simplify(
+    index, xyz, 3, Math.floor((index.length * quality.buildingShare) / 3) * 3, quality.buildingError,
+    // @ts-expect-error: the flags argument is missing from the types
+    ['ErrorAbsolute']);
+  geometry.setIndex(new BufferAttribute(out, 1));
+}
 const models = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
 const sets = new Map<string, ReturnType<typeof buildingMaterials>>();
 
@@ -22,10 +40,12 @@ export async function loadBuilding(name: BuildingName, time: TimeOfDay, brickTin
     return sets.get(key)!;
   };
   // only the brick takes the tint: every other surface is shared by all buildings, so they can be drawn together
-  const [gltf, plain, tinted] = await Promise.all([models.get(name)!, set(), set(brickTint)]);
+  const [gltf, plain, tinted] = await Promise.all([models.get(name)!, set(), set(brickTint), MeshoptSimplifier.ready]);
   gltf.scene.traverse((o) => {
     const m = o as Mesh;
-    if (m.isMesh) m.userData.surface ??= (m.material as { name: string }).name;
+    if (!m.isMesh) return;
+    m.userData.surface ??= (m.material as { name: string }).name;
+    thin(m.geometry);
   });
   const scene = gltf.scene.clone();
   scene.traverse((o) => {
@@ -57,12 +77,12 @@ export async function sandbagWall(a: Vector3, b: Vector3, courses = 6, seed = 1)
   const [gltf, material] = await Promise.all([loader.loadAsync('./assets/buildings/sandbags.glb'), burlapMaterial()]);
   const shapes: BufferGeometry[] = [];
   await MeshoptSimplifier.ready;
-  // some 10,000 triangles a sack is more than the weave needs: a few hundred sacks are drawn once per pass
+  // some 10,000 triangles a sack is far more than the weave needs: a few hundred sacks are drawn once per pass
   gltf.scene.traverse((o) => {
     if (!(o as Mesh).isMesh) return;
     const g = (o as Mesh).geometry;
     const index = Uint32Array.from(g.index!.array);
-    const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, 3, Math.floor(index.length * 0.4 / 3) * 3, 0.004);
+    const [out] = MeshoptSimplifier.simplify(index, g.attributes.position.array as Float32Array, 3, Math.floor((index.length * quality.sackShare) / 3) * 3, 0.04);
     g.setIndex(new BufferAttribute(out, 1));
     shapes.push(g);
   });
