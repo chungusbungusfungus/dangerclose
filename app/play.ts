@@ -3,6 +3,7 @@ import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3, type WebGPURende
 import { Game, LOOK_SPEED } from './game.ts';
 import { createWorldView } from '../view-overseer/worldView.ts';
 import { createOverseerCamera, type Pose } from '../view-overseer/camera.ts';
+import { shoulderCamera } from './aim.ts';
 import { createViewModel, firstPersonPose } from '../view-firstperson/firstPerson.ts';
 import { createHud } from '../ui/hud.ts';
 import { createPerfDisplay } from '../ui/perf.ts';
@@ -20,7 +21,9 @@ export async function startGame(renderer: WebGPURenderer) {
   const time = params.get('time') === 'night' ? 'night' : 'day';
   const tier = (['low', 'high', 'ultra'].includes(params.get('quality')!) ? params.get('quality') : 'high') as Tier;
   setQuality(tier);
-  let game = new Game(seed);
+  // the one-block demo unless the old two-squad battle is asked for
+  const scenario = { demo: params.get('mode') !== 'battle' };
+  let game = new Game(seed, scenario);
   const view = await createWorldView(renderer, game.world, time);
   const camera = new PerspectiveCamera(40, innerWidth / innerHeight, 1, 500);
   const overseer = createOverseerCamera();
@@ -29,19 +32,22 @@ export async function startGame(renderer: WebGPURenderer) {
   const render = createPost(renderer, view.scene, camera);
 
   const restart = () => {
-    game = new Game(++seed);
+    game = new Game(++seed, scenario);
+    game.play();
     view.reset(game.world);
     focusSeen = -1;
     subject = null;
     switching = 1;
-    unlock();
+    if (game.mode === 'first') lock(); else unlock();
   };
-  const hud = createHud(() => game, restart);
+  const hud = createHud(() => game, () => restart(), () => { game.play(); if (game.mode === 'first') lock(); });
   const perf = createPerfDisplay(renderer, backendName(renderer));
 
   let simMs = 0;
   let focusSeen = -1;
-  let subject: number | null = null;   // whose eyes we are in, null for overseer
+  let subject: string | null = null;   // whom we are with and how, null for overseer
+  let same = false;
+  let posed = false;
   let switching = 1;                   // 0..1 through a camera move
   let from: Pose | null = null;
   const mouse = { x: innerWidth / 2, y: innerHeight / 2, inside: false, dragging: false };
@@ -85,10 +91,16 @@ export async function startGame(renderer: WebGPURenderer) {
     // Browser shortcuts (Ctrl+R, Cmd+Tab) are not game keys, and their key-up often never arrives.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.repeat) return;
-    if (e.code === 'Enter' && (game.world.zombies.every((z) => !z.alive) || game.world.units.every((u) => !u.alive))) return restart();
+    if (game.world.demo) {
+      if (e.code === 'Enter' && game.over) return restart();
+      if (e.code === 'Enter' && game.held) { game.play(); if (game.mode === 'first') lock(); return; }
+      if (e.code === 'Escape' && game.mode === 'first') return game.pause();
+    } else if (e.code === 'Enter' && (game.world.zombies.every((z) => !z.alive) || game.world.units.every((u) => !u.alive))) return restart();
     if (e.code === 'Escape') hud.closeMenu();
     const was = game.mode;
     game.keyDown(e.code, e.shiftKey);
+    if (e.code === 'KeyP' && !game.held && game.mode === 'first') lock();
+    if (e.code === 'KeyP' && game.paused) unlock();
     if (game.mode !== was) { mouse.inside = false; hud.closeMenu(); if (game.mode === 'first') lock(); else unlock(); }
   });
   addEventListener('keyup', (e) => game.keyUp(e.code));
@@ -96,8 +108,10 @@ export async function startGame(renderer: WebGPURenderer) {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('pointerdown', (e) => {
     if (game.mode === 'first') {
+      if (game.held || game.over) return;
       mouse.dragging = true;
       if (e.button === 0) game.setFiring(true);
+      if (e.button === 2) game.setAiming(true);
       lock();
       return;
     }
@@ -113,11 +127,15 @@ export async function startGame(renderer: WebGPURenderer) {
   addEventListener('pointerup', (e) => {
     mouse.dragging = false;
     if (e.button === 0) game.setFiring(false);
+    if (e.button === 2) game.setAiming(false);
   });
-  addEventListener('pointercancel', () => { mouse.dragging = false; game.setFiring(false); });
+  // Esc, or switching away, lets go of the mouse: that pauses the demo.
+  document.addEventListener('pointerlockchange', () => { if (!locked() && game.mode === 'first' && !game.over) game.pause(); });
+  addEventListener('pointercancel', () => { mouse.dragging = false; game.setFiring(false); game.setAiming(false); });
   addEventListener('pointermove', (e) => {
     // A second button pressed or let go while one is held arrives as a move, not a down or up.
     if (game.mode === 'first' && e.button === 0) game.setFiring((e.buttons & 1) !== 0);
+    if (game.mode === 'first' && e.button === 2) game.setAiming((e.buttons & 2) !== 0);
     // Pointer lock reports no real position, and browsers can emit a still "move" at 0,0 around it,
     // which would read as the mouse resting on a screen edge. Only a real, free move counts.
     if (!locked() && (e.movementX || e.movementY) && (e.clientX || e.clientY)) Object.assign(mouse, { x: e.clientX, y: e.clientY, inside: true });
@@ -165,20 +183,34 @@ export async function startGame(renderer: WebGPURenderer) {
     }
 
     const driven = game.mode === 'first' ? game.controlled : undefined;
-    if ((driven?.id ?? null) !== subject) {
-      subject = driven?.id ?? null;
+    const key = driven ? `${driven.id}${game.third ? ' third' : ''}` : null;
+    if (key !== subject) {
+      // Changing view on the same soldier is a short slide; going to another goes up and over.
+      same = !!driven && !!subject && parseInt(subject, 10) === driven.id;
+      subject = key;
       from = { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov, near: camera.near };
-      switching = 0;
+      // the first picture starts where it belongs
+      switching = posed ? 0 : 1;
     }
     const high = overseer.pose(dt);
     // the soldier's smoothed place is updated below; the sim's own is used on the very first frame
-    const to = driven ? firstPersonPose(view.unitPosition(driven.id), game.look.yaw, game.look.pitch) : high;
-    switching = Math.min(1, switching + dt / SWITCH_SECONDS);
+    const third = !!driven && game.third;
+    let to = high;
+    if (driven) {
+      const at = view.unitPosition(driven.id);
+      to = firstPersonPose(at, game.look.yaw, game.look.pitch, game.aiming);
+      if (third) {
+        to.position.set(...shoulderCamera(game.world, at, game.look.yaw, game.look.pitch, game.aiming));
+        to.fov = game.aiming ? 44 : 60;
+        to.near = 0.1;
+      }
+    }
+    switching = Math.min(1, switching + dt / (same ? 0.25 : SWITCH_SECONDS));
     const s = switching * switching * (3 - 2 * switching);
     if (switching < 1 && from) {
       camera.position.lerpVectors(from.position, to.position, s);
       // Hopping between two soldiers goes up and over, not through the buildings.
-      const hop = from.fov > 50 && driven ? Math.min(40, from.position.distanceTo(to.position)) * 0.7 : 0;
+      const hop = !same && from.fov > 40 && from.near < 0.5 && driven ? Math.min(40, from.position.distanceTo(to.position)) * 0.7 : 0;
       camera.position.y += Math.sin(Math.PI * s) * hop;
       camera.quaternion.slerpQuaternions(from.quaternion, to.quaternion, s);
       camera.fov = from.fov + (to.fov - from.fov) * s;
@@ -186,18 +218,20 @@ export async function startGame(renderer: WebGPURenderer) {
     } else {
       camera.position.copy(to.position);
       camera.quaternion.copy(to.quaternion);
-      camera.fov = to.fov;
+      // aiming in and out is eased
+      camera.fov += (to.fov - camera.fov) * Math.min(1, dt * 14);
       camera.near = to.near;
     }
+    posed = true;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
-    viewModel.update(game.world, driven && switching > 0.8 ? driven : undefined, dt);
+    viewModel.update(game.world, driven && !third && switching > 0.8 ? driven : undefined, dt, game.aiming);
     camera.updateMatrixWorld(true);
     view.update(dt, {
       group: game.selectedGroup, unit: game.selectedUnit, overseer: !driven,
       // Hide your own body once the camera is nearly inside it.
-      hidden: driven && switching > 0.7 ? driven.id : null,
-    }, camera, driven && switching > 0.8 ? viewModel.muzzle(muzzle) : null);
+      hidden: driven && !third && switching > 0.7 ? driven.id : null,
+    }, camera, driven && !third && switching > 0.8 ? viewModel.muzzle(muzzle) : null);
 
     // Shadows and the cut-off southern blocks follow the camera up and down.
     const above = !driven || switching < 0.5;

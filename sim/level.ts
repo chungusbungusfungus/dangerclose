@@ -5,7 +5,10 @@ export const BOUNDS = { minX: -48, maxX: 103, minZ: -52, maxZ: 52 };
 export const STREET_HALF = 8;
 export const B_X = 55;
 
-export function buildLevel(): { boxes: Box[]; cover: CoverPoint[] } {
+/** The demo's one block: how far each street runs from the junction before a wall closes it. */
+export const DEMO_END = 44;
+
+export function buildLevel(demo = false): { boxes: Box[]; cover: CoverPoint[] } {
   const boxes: Box[] = [];
   const cover: CoverPoint[] = [];
   let id = 1000;
@@ -13,12 +16,6 @@ export function buildLevel(): { boxes: Box[]; cover: CoverPoint[] } {
     boxes.push({ id, kind, minX, maxX, minZ, maxZ, height });
     return id++;
   };
-
-  // Blocks. The southern ones are low so the high camera can see into the street.
-  for (const [x0, x1] of [[BOUNDS.minX, -STREET_HALF], [STREET_HALF, B_X - STREET_HALF], [B_X + STREET_HALF, BOUNDS.maxX]]) {
-    add('building', x0, x1, BOUNDS.minZ, -STREET_HALF, 10);
-    add('building', x0, x1, STREET_HALF, BOUNDS.maxZ, 5);
-  }
 
   // Low cover with the side you stand on. Yaw is the way you face over it: 0 north, +90 west, -90 east.
   const north = 0, west = Math.PI / 2, east = -Math.PI / 2;
@@ -37,6 +34,36 @@ export function buildLevel(): { boxes: Box[]; cover: CoverPoint[] } {
       });
     }
   };
+
+  if (demo) {
+    const E = DEMO_END, far = E + 12;
+    // the four corner blocks, then a wall across the end of each street
+    for (const [x0, x1] of [[-far, -STREET_HALF], [STREET_HALF, far]]) {
+      add('building', x0, x1, -far, -STREET_HALF, 10);
+      add('building', x0, x1, STREET_HALF, far, 5);
+    }
+    add('building', -STREET_HALF, STREET_HALF, -far, -E, 10);
+    add('building', -STREET_HALF, STREET_HALF, E, far, 5);
+    add('building', -far, -E, -STREET_HALF, STREET_HALF, 10);
+    add('building', E, far, -STREET_HALF, STREET_HALF, 10);
+    wall('sandbag', -3.4, -3, 3.6, north);
+    wall('sandbag', 3.4, -3, 3.6, north);
+    wall('sandbag', -5.5, 1.6, 3.6, west);
+    wall('sandbag', 5.5, 1.6, 3.6, east);
+    wall('barrier', 0, 14, 4, north);
+    add('car', -21, -16.4, -3, -1, 1.5);
+    add('car', 2, 4, -24, -19.4, 1.5);
+    add('car', 19, 23.6, 2.5, 4.5, 1.5);
+    add('car', -4.5, -2.5, 25, 29.6, 1.5);
+    return { boxes, cover };
+  }
+
+  // Blocks. The southern ones are low so the high camera can see into the street.
+  for (const [x0, x1] of [[BOUNDS.minX, -STREET_HALF], [STREET_HALF, B_X - STREET_HALF], [B_X + STREET_HALF, BOUNDS.maxX]]) {
+    add('building', x0, x1, BOUNDS.minZ, -STREET_HALF, 10);
+    add('building', x0, x1, STREET_HALF, BOUNDS.maxZ, 5);
+  }
+
   wall('sandbag', -3.4, -3, 3.6, north);
   wall('sandbag', 3.4, -3, 3.6, north);
   wall('sandbag', -5.5, 1.6, 3.6, west);

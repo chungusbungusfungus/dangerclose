@@ -25,10 +25,12 @@ export function applyDamage(w: World, targetId: number, amount: number, byId: nu
   if (!target || !target.alive) return;
   target.health = Math.max(0, target.health - amount);
   if (zombie) zombie.awake = true;
+  else (target as Unit).hurtTick = w.tick;
   if (target.health > 0) return;
   target.alive = false;
   w.events.push({ tick: w.tick, type: 'death', id: targetId });
   if (zombie) {
+    zombie.diedTick = w.tick;
     const shooter = w.units.find((u) => u.id === byId);
     if (shooter) shooter.kills++;
   } else if (w.controlledId === targetId) {
@@ -37,6 +39,28 @@ export function applyDamage(w: World, targetId: number, amount: number, byId: nu
     dead.driver = 'ai';
     dead.input = null;
   }
+}
+
+const MELEE_REACH = 2;
+const MELEE_DAMAGE = 70;
+
+/** A blow with the rifle butt: everything close in front is hit and knocked back. */
+export function melee(w: World, u: Unit): void {
+  if (u.meleeTicks) return;
+  u.meleeTicks = Math.round(0.8 * TICKS_PER_SECOND);
+  const [dx, , dz] = direction(u.yaw, 0);
+  let hit = false;
+  for (const z of w.zombies) {
+    if (!z.alive) continue;
+    const x = z.x - u.x, y = z.z - u.z, d = Math.hypot(x, y);
+    if (d > MELEE_REACH || (x * dx + y * dz) < d * 0.6) continue;
+    hit = true;
+    z.stun = Math.round(0.6 * TICKS_PER_SECOND);
+    z.x += dx * 0.5;
+    z.z += dz * 0.5;
+    applyDamage(w, z.id, MELEE_DAMAGE, u.id);
+  }
+  w.events.push({ tick: w.tick, type: 'melee', by: u.id, hit, to: [u.x + dx * 1.1, 1.45, u.z + dz * 1.1] });
 }
 
 export function startReload(u: Unit): void {

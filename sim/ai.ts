@@ -146,6 +146,7 @@ export function zombiesAI(w: World, grid: Grid): void {
     }
     if (!z.awake && (w.tick >= z.wakeTick || pd < 12)) z.awake = true;
     if (!z.awake) continue;
+    if (z.stun) { z.stun--; continue; }
     // Low cover keeps them off you, but they can still claw across it.
     const reach = clearBetween(w, z.x, z.z, prey.x, prey.z, 0.9) ? 1.15 : 1.75;
     if (pd < reach && clearBetween(w, z.x, z.z, prey.x, prey.z, 1.2)) {

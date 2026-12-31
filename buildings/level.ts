@@ -10,7 +10,7 @@ import { loadProp } from './props.ts';
 import { mergeStatic } from './merge.ts';
 import { tex } from './materials.ts';
 import type { TimeOfDay } from '../effects/lighting.ts';
-import { BOUNDS, B_X, STREET_HALF, type Box } from '../sim/index.ts';
+import { BOUNDS, B_X, DEMO_END, STREET_HALF, type Box } from '../sim/index.ts';
 
 const WIDTH: Record<BuildingName, number> = { corner_drug: 9, corner_tap: 9, row_diner: 8, row_hardware: 10, row_flats: 9, row_loft: 11 };
 const ROWS: BuildingName[] = ['row_diner', 'row_flats', 'row_hardware', 'row_loft'];
@@ -25,7 +25,9 @@ export interface Level {
   cutaway(on: boolean, wires?: boolean): void;
 }
 
-export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level> {
+export async function createLevel(boxes: Box[], time: TimeOfDay, demo = false): Promise<Level> {
+  // the north-south streets: the battle has two junctions, the demo one
+  const junctions = demo ? [0] : [0, B_X];
   const group = new Group();
   const north = new Group(), south = new Group(), ground = new Group();
   let picked = 0;
@@ -60,7 +62,50 @@ export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level>
   const caps: Mesh[] = [];
 
   let k = 0;
-  for (const box of boxes.filter((b) => b.kind === 'building')) {
+  const roof = (into: Group, x: number, z: number, width: number, depth: number, y: number) => {
+    const m = new Mesh(new PlaneGeometry(width, depth), tar);
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, y, z);
+    into.add(m);
+    return m;
+  };
+  if (demo) await demoBlock();
+  async function demoBlock() {
+    const E = DEMO_END, W = STREET_HALF, C = 9, deep = 12.4;
+    const front = (into: Group, faceZ: number, turn: number) => (name: BuildingName, at: number, width: number) =>
+      put(into, name, turn ? at + width : at, faceZ, turn, width);
+    const side = (into: Group, faceX: number, turn: number) => (name: BuildingName, at: number, width: number) =>
+      put(into, name, faceX, turn > 0 ? at + width : at, turn, width);
+    // the two streets running east-west: a corner building at the junction, then a row to the end wall
+    for (const [into, faceZ, turn, west, east] of [
+      [north, -W, 0, 'corner_drug', 'corner_tap'], [south, W, Math.PI, 'corner_tap', 'corner_drug'],
+    ] as const) {
+      const lay = front(into, faceZ, turn);
+      await lay(west, -W - C, C);
+      await lay(east, W, C);
+      await run(into, -E, -W - C, 0, lay);
+      await run(into, W + C, E, 2, lay);
+    }
+    // the two running north-south, past the corner buildings
+    for (const [faceX, turn] of [[-W, Math.PI / 2], [W, -Math.PI / 2]]) {
+      await run(north, -E, -W - deep, faceX < 0 ? 1 : 3, side(north, faceX, turn));
+      await run(south, W + deep, E, faceX < 0 ? 2 : 0, side(south, faceX, turn));
+    }
+    // the four dead ends
+    await run(north, -W, W, 1, front(north, -E, 0));
+    await run(south, -W, W, 3, front(south, E, Math.PI));
+    await run(north, -W, W, 0, side(north, -E, Math.PI / 2));
+    await run(north, -W, W, 2, side(north, E, -Math.PI / 2));
+    // roofs over the middles, seen only from above, and lids on the cut-off southern ones
+    for (const b of boxes.filter((b) => b.kind === 'building')) {
+      const isSouth = b.minZ >= W;
+      const wide = b.maxX - b.minX, long = b.maxZ - b.minZ, x = b.minX + wide / 2, z = b.minZ + long / 2;
+      if (wide > 20 && long > 20) roof(isSouth ? south : north, x, z, wide - 13, long - 13, isSouth ? 4.9 : 8.5);
+      if (isSouth) caps.push(roof(new Group(), x, z, wide, long, b.height + 0.18));
+    }
+  }
+
+  for (const box of demo ? [] : boxes.filter((b) => b.kind === 'building')) {
     const isSouth = box.minZ >= STREET_HALF;
     const into = isSouth ? south : north;
     const faceZ = isSouth ? box.minZ : box.maxZ;
@@ -99,25 +144,27 @@ export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level>
     k++;
   }
 
-  // the ends of the streets, just outside the play area, so no camera sees the world stop
-  for (const cx of [0, B_X]) {
-    await put(north, 'row_hardware', cx - 9.5, BOUNDS.minZ - 4, 0);
-    await put(north, 'row_loft', cx + 0.6, BOUNDS.minZ - 4, 0);
-    await put(south, 'row_diner', cx - 1, BOUNDS.maxZ + 4, Math.PI);
-    await put(south, 'row_flats', cx + 8, BOUNDS.maxZ + 4, Math.PI);
-  }
-  for (const [x, turn] of [[BOUNDS.minX - 3, Math.PI / 2], [BOUNDS.maxX + 3, -Math.PI / 2]]) {
-    await put(north, 'row_flats', x, turn > 0 ? 0 : -9, turn);
-    await put(north, 'row_diner', x, turn > 0 ? 8.5 : 0, turn);
+  if (!demo) {
+    // the ends of the streets, just outside the play area, so no camera sees the world stop
+    for (const cx of [0, B_X]) {
+      await put(north, 'row_hardware', cx - 9.5, BOUNDS.minZ - 4, 0);
+      await put(north, 'row_loft', cx + 0.6, BOUNDS.minZ - 4, 0);
+      await put(south, 'row_diner', cx - 1, BOUNDS.maxZ + 4, Math.PI);
+      await put(south, 'row_flats', cx + 8, BOUNDS.maxZ + 4, Math.PI);
+    }
+    for (const [x, turn] of [[BOUNDS.minX - 3, Math.PI / 2], [BOUNDS.maxX + 3, -Math.PI / 2]]) {
+      await put(north, 'row_flats', x, turn > 0 ? 0 : -9, turn);
+      await put(north, 'row_diner', x, turn > 0 ? 8.5 : 0, turn);
+    }
   }
 
   // road, pavements and kerbs
-  ground.add(await road(0, time === 'night' ? 0.7 : 0.4, B_X));
+  ground.add(await road(0, time === 'night' ? 0.7 : 0.4, demo ? undefined : B_X));
   const walk = await paving();
   const stone = new MeshStandardNodeMaterial({ color: 0x8a8a8c, roughness: 0.85 });
   stone.map = await tex('ph/rough_concrete_diff.jpg', true, [1, 1]);
   const kerbs: [number, number, boolean][] = [];
-  const edges = [BOUNDS.minX - 12, 0, B_X, BOUNDS.maxX + 12];
+  const edges = demo ? [-DEMO_END - 16, 0, DEMO_END + 16] : [BOUNDS.minX - 12, 0, B_X, BOUNDS.maxX + 12];
   for (let i = 0; i < edges.length - 1; i++) {
     const x0 = edges[i] + (i === 0 ? 0 : KERB), x1 = edges[i + 1] - (i === edges.length - 2 ? 0 : KERB);
     for (const s of [-1, 1]) {
@@ -151,7 +198,7 @@ export async function createLevel(boxes: Box[], time: TimeOfDay): Promise<Level>
   const lamps: Vector3[] = [];
   // poles and wires: from above they are only lines across the picture
   const overhead = new Group();
-  for (const cx of [0, B_X]) {
+  for (const cx of junctions) {
     const dressing = new Group();
     await litter(dressing, 0);
     await debris(dressing, 0);

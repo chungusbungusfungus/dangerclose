@@ -24,13 +24,14 @@ export interface Character {
 const loader = new GLTFLoader();
 // Each file is loaded once; every soldier or zombie after that shares its meshes and textures.
 const cache = new Map<string, Promise<GLTF>>();
+const poseCache = new Map<string, Promise<Record<string, PoseData>>>();
 
 export async function loadCharacter(name: string): Promise<Character> {
   if (!cache.has(name)) cache.set(name, loader.loadAsync(`./assets/characters/${name}.glb`));
-  const [source, poses] = await Promise.all([
-    cache.get(name)!,
-    fetch(`./assets/characters/${name}.poses.json`).then((r) => r.json() as Promise<Record<string, PoseData>>),
-  ]);
+  if (!poseCache.has(name)) {
+    poseCache.set(name, fetch(`./assets/characters/${name}.poses.json`).then((r) => r.json() as Promise<Record<string, PoseData>>));
+  }
+  const [source, poses] = await Promise.all([cache.get(name)!, poseCache.get(name)!]);
   const gltf = { scene: cloneSkinned(source.scene) as Group };
   const group = new Group();
   group.add(gltf.scene);

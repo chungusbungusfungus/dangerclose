@@ -1,5 +1,6 @@
 // Turns player actions into sim commands. No DOM and no graphics, so tests drive the game
 // through exactly the same calls the keyboard and mouse make.
+import { aimFromCamera, shoulderCamera } from './aim.ts';
 import { applyCommand, createWorld, direction, dist, raycast, step, yawTo, DT, EYE_HEIGHT, type Command, type OrderKind, type PlayerInput, type Scenario, type Unit, type World } from '../sim/index.ts';
 
 export type Mode = 'overseer' | 'first';
@@ -18,6 +19,13 @@ export class Game {
   look = { yaw: 0, pitch: 0 };
   alert: Alert | null = null;
   deathNotice: { name: string; tick: number } | null = null;
+  /** Over the shoulder instead of through the eyes. */
+  third = false;
+  aiming = false;
+  /** The demo only: its start screen, its pause and its end. */
+  started: boolean;
+  paused = false;
+  over: { name: string; wave: number; kills: number } | null = null;
   /** Bumped when the overseer camera should centre on the selected group. */
   focusRequest = 0;
   readonly keys = new Set<string>();
@@ -29,7 +37,23 @@ export class Game {
 
   constructor(seed = 1, scenario: Scenario = {}) {
     this.world = createWorld(seed, scenario);
+    this.started = !scenario.demo;
+    if (scenario.demo) {
+      this.takeControl(this.world.units[0].id);
+      this.look = { yaw: 0, pitch: 0 };
+    }
   }
+
+  get kills(): number { return this.world.units.reduce((n, u) => n + u.kills, 0); }
+  /** Nothing moves and no game key works: the start, pause or death screen is up. */
+  get held(): boolean { return !this.started || this.paused; }
+
+  pause(): void {
+    if (!this.world.demo || !this.started || this.over) return;
+    this.paused = true;
+    this.releaseAll();
+  }
+  play(): void { this.started = true; this.paused = false; }
 
   private send(cmd: Command): void {
     this.log.push({ tick: this.world.tick, cmd });
@@ -134,6 +158,10 @@ export class Game {
   keyDown(code: string, shift = false): void {
     if (this.keys.has(code)) return;   // auto-repeat
     this.keys.add(code);
+    if (code === 'KeyP' && this.world.demo) { if (this.paused) this.play(); else this.pause(); return; }
+    if (this.held || this.over) return;
+    if (code === 'KeyV' && this.mode === 'first') { this.third = !this.third; return; }
+    if (code === 'KeyE' && this.mode === 'first') { this.sendInput(); this.send({ type: 'melee' }); return; }
     const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code);
     if (digit) {
       const groupId = Number(digit[1]);
@@ -154,17 +182,20 @@ export class Game {
   }
 
   keyUp(code: string): void { this.keys.delete(code); }
-  releaseAll(): void { this.keys.clear(); this.firing = this.clicked = false; }
+  releaseAll(): void { this.keys.clear(); this.firing = this.clicked = this.aiming = false; }
 
   setFiring(down: boolean): void {
-    this.firing = down && this.mode === 'first';
+    this.firing = down && this.mode === 'first' && !this.held;
     if (this.firing) this.clicked = true;
   }
 
+  setAiming(down: boolean): void { this.aiming = down && this.mode === 'first' && !this.held; }
+
   mouseLook(dx: number, dy: number): void {
-    if (this.mode !== 'first') return;
-    this.look.yaw -= dx * LOOK_SPEED;
-    this.look.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.look.pitch - dy * LOOK_SPEED));
+    if (this.mode !== 'first' || this.held) return;
+    const speed = LOOK_SPEED * (this.aiming ? 0.6 : 1);
+    this.look.yaw -= dx * speed;
+    this.look.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.look.pitch - dy * speed));
   }
 
   private sendInput(): void {
@@ -180,6 +211,10 @@ export class Game {
       yaw, pitch,
       fire: this.firing || this.clicked,
     };
+    if (this.aiming) input.aim = true;
+    const me = this.controlled;
+    // From over the shoulder the crosshair sits on the camera's line, so the gun is turned to meet it.
+    if (this.third && me) Object.assign(input, aimFromCamera(this.world, me, shoulderCamera(this.world, me, yaw, pitch, this.aiming), yaw, pitch));
     const key = JSON.stringify(input);
     if (key === this.lastInput) return;
     this.lastInput = key;
@@ -188,7 +223,7 @@ export class Game {
 
   /** One sim step. */
   tick(): void {
-    this.sendInput();
+    if (!this.over) this.sendInput();
     this.clicked = false;
     const driven = this.controlled;
     step(this.world);
@@ -201,6 +236,11 @@ export class Game {
       this.selectedUnit = null;
       this.deathNotice = { name: driven.name, tick: this.world.tick };
       this.focusRequest++;
+      this.aiming = false;
+      if (this.world.demo) this.over = { name: driven.name, wave: this.world.demo.wave, kills: this.kills };
+    }
+    if (this.world.demo && !this.over && this.world.units.every((u) => !u.alive)) {
+      this.over = { name: 'Alpha', wave: this.world.demo.wave, kills: this.kills };
     }
     for (const e of this.world.events) {
       // Only this step's calls: two groups can call on the same step.
@@ -218,6 +258,7 @@ export class Game {
 
   /** Real seconds in, whole fixed steps out. Returns how many steps ran. */
   advance(seconds: number): number {
+    if (this.held) { this.accumulator = 0; return 0; }
     if (this.speed === 'paused') { this.accumulator = 0; this.sendInput(); return 0; }
     this.accumulator += Math.min(seconds, 0.2) * (this.speed === 'slow' ? SLOW : 1);
     let steps = 0;

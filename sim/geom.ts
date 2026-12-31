@@ -43,6 +43,17 @@ function rayBox(o: number[], d: number[], b: Box): number {
   return near;
 }
 
+/** How far a ray goes before a box, up to `max`. `pad` thickens the boxes. */
+export function boxDistance(w: World, origin: number[], dir: number[], max: number, pad = 0): number {
+  let t = max;
+  for (const b of w.boxes) {
+    const tb = rayBox(origin, dir, pad
+      ? { ...b, minX: b.minX - pad, maxX: b.maxX + pad, minZ: b.minZ - pad, maxZ: b.maxZ + pad, height: b.height + pad } : b);
+    if (tb < t) t = tb;
+  }
+  return t;
+}
+
 /** Distance along the ray to an upright body, or Infinity. */
 function rayBody(o: number[], d: number[], x: number, z: number, radius: number): number {
   const ox = o[0] - x;

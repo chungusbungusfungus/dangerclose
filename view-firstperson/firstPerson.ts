@@ -10,11 +10,11 @@ import { loadRifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
 import type { TimeOfDay } from '../effects/lighting.ts';
 
-export function firstPersonPose(position: { x: number; z: number }, yaw: number, pitch: number): Pose {
+export function firstPersonPose(position: { x: number; z: number }, yaw: number, pitch: number, aiming = false): Pose {
   return {
     position: new Vector3(position.x, EYE_HEIGHT, position.z),
     quaternion: new Quaternion().setFromEuler(new Euler(pitch, yaw, 0, 'YXZ')),
-    fov: 62,
+    fov: aiming ? 46 : 62,
     near: 0.03,
   };
 }
@@ -43,14 +43,16 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
 
   const posed = frame();
   const q = new Quaternion(), to = new Vector3();
-  let kick = 0, lastShot = 0, raise = 0, bob = 0, reload = 0;
+  let kick = 0, lastShot = 0, raise = 0, bob = 0, reload = 0, sights = 0, blow = 1, struck = -1;
+  const sightNode = rifle.group.getObjectByName('sight')!;
+  const sightAt = new Vector3();
   let last: { x: number; z: number } | null = null;
   return {
     /** Where the gun ends, in the world. */
     muzzle(into: Vector3) {
       return rifle.muzzle.getWorldPosition(into);
     },
-    update(world: World, unit: Unit | undefined, dt: number) {
+    update(world: World, unit: Unit | undefined, dt: number, aiming = false) {
       root.visible = !!unit;
       if (!unit) {
         light.intensity = fill.intensity = 0;
@@ -64,7 +66,11 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       flash.visible = !!shot && world.tick - shot.tick <= 1;
       light.intensity = flash.visible ? 5 : 0;
       // to the shoulder while firing, and for a moment after
-      raise += ((shot && world.tick - shot.tick < 24 ? 1 : 0) - raise) * Math.min(1, dt * 14);
+      raise += ((aiming || (shot && world.tick - shot.tick < 24) ? 1 : 0) - raise) * Math.min(1, dt * 14);
+      sights += ((aiming && !unit.reloadTicks ? 1 : 0) - sights) * Math.min(1, dt * 12);
+      const hit = world.events.findLast((e) => e.type === 'melee' && e.by === unit.id);
+      if (hit && hit.tick !== struck) { struck = hit.tick; blow = 0; }
+      blow = Math.min(1, blow + dt * 3);
       reload += ((unit.reloadTicks > 0 ? 1 : 0) - reload) * Math.min(1, dt * 8);
       const walked = last ? Math.hypot(unit.x - last.x, unit.z - last.z) : 0;
       last = { x: unit.x, z: unit.z };
@@ -76,12 +82,21 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       rifle.group.quaternion.set(...hip.rifle.quaternion).slerp(q.set(...fire.rifle.quaternion), raise);
       const eye = to.set(...hip.eye!).lerp(new Vector3(...fire.eye!), raise);
       body.position.copy(eye).negate();
+      const jab = Math.sin(blow * Math.PI);
+      const loose = 1 - sights * 0.85;
       root.position.set(
-        Math.cos(bob / 2) * 0.008 * sway,
-        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway - reload * 0.04,
-        kick * 0.035,
+        Math.cos(bob / 2) * 0.008 * sway * loose - jab * 0.08,
+        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway * loose - reload * 0.04 + jab * 0.03,
+        kick * 0.035 - jab * 0.28,
       );
-      root.rotation.set(kick * 0.028 - reload * 0.16, reload * 0.12, reload * 0.45);
+      root.rotation.set(kick * 0.028 * loose - reload * 0.16, reload * 0.12 + jab * 0.5, reload * 0.45);
+      if (sights > 0.001) {
+        // bring the sight onto the middle of the screen
+        root.updateWorldMatrix(true, true);
+        camera.worldToLocal(sightNode.getWorldPosition(sightAt));
+        root.position.x -= sightAt.x * sights;
+        root.position.y -= sightAt.y * sights;
+      }
     },
   };
 }

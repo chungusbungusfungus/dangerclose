@@ -1,12 +1,13 @@
 // The finished soldiers and dead, one for each in the simulation. They only read it.
 import {
   BufferAttribute, BufferGeometry, Frustum, Group, Matrix4, MeshStandardMaterial, Object3D, SkinnedMesh, Sphere,
-  Vector3, type PerspectiveCamera,
+  Quaternion, Vector3, type PerspectiveCamera,
 } from 'three/webgpu';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
 import { loadCharacter, type Character } from '../characters/load.ts';
 import { bake, fewerStrands } from '../characters/crowd.ts';
-import { collapse, flinch, frame, lunge, mix, recoil, soldierWalk, zombieWalk } from '../characters/animate.ts';
+import { collapse, flinch, frame, lunge, mix, recoil, turn, type Frame } from '../characters/animate.ts';
+import { LEGS, loadClips, play, type Clip } from '../characters/clips.ts';
 import { loadRifle, type Rifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
 import type { Unit, World, Zombie } from '../sim/index.ts';
@@ -29,8 +30,10 @@ interface Actor {
   level: number;
   floor: number;
   pose: ReturnType<typeof frame>;
-  phase: number;
+  phase: number;         // seconds into the walk
   pace: number;          // smoothed metres per second
+  heading: number;       // way of travel, in the same terms as root.rotation.y
+  fall: Frame;           // the last living frame, going limp
   x: number; z: number; yaw: number;
   health: number;
   hurt: number;          // 0..1, fading
@@ -38,7 +41,11 @@ interface Actor {
   seed: number;
   fresh: boolean;
 }
-interface Soldier extends Actor { rifle: Rifle; flash: Group; aim: number; kick: number; shot: number }
+interface Soldier extends Actor { rifle: Rifle; flash: Group; aim: number; kick: number; shot: number; legs: number; blow: number; struck: number }
+interface Body extends Actor { model: number; id: number | null }
+
+/** Bodies ready to stand in for the dead: a few more than the demo can ever have up and down at once. */
+const DEMO_POOL = 88;
 
 const simplified = new Map<BufferGeometry, BufferGeometry[]>();
 
@@ -94,7 +101,7 @@ async function actor(name: string, pose: string, kind: keyof typeof LEVELS, seed
   root.add(character.group);
   return {
     character, root, surfaces: levelsOf(meshes, LEVELS[kind]), level: -1, floor: floors.get(name)!, pose: frame(),
-    phase: (seed * 2.39) % 6.28, pace: 0, x: 0, z: 0, yaw: 0, health: 0, hurt: 0, dead: -1, seed, fresh: true,
+    phase: (seed * 2.39) % 6.28, pace: 0, heading: 0, fall: frame(), x: 0, z: 0, yaw: 0, health: 0, hurt: 0, dead: -1, seed, fresh: true,
   };
 }
 
@@ -107,11 +114,23 @@ function setLevel(a: Actor, level: number) {
   }
 }
 
+const UPPER_SPINE = ['Spine', 'Spine1', 'Spine2', 'Neck', 'Head'].map((n) => `mixamorig${n}`);
+const UPPER = [...UPPER_SPINE, ...['Left', 'Right'].flatMap((side) => [
+  'Shoulder', 'Arm', 'ForeArm', 'Hand',
+  ...['Index', 'Middle', 'Pinky', 'Ring', 'Thumb'].flatMap((f) => [1, 2, 3].map((k) => `Hand${f}${k}`)),
+].map((n) => `mixamorig${side}${n}`))];
+const ARMS = UPPER.filter((n) => !UPPER_SPINE.includes(n));
+const UP = new Vector3(0, 1, 0), ACROSS = new Vector3(1, 0, 0);
+/** Where a soldier's upper body pivots to look up and down. */
+const CHEST = 1.25;
+
 export async function createActors(world: World) {
   await MeshoptSimplifier.ready;
+  const clips = await loadClips();
   const group = new Group();
   const soldiers = new Map<number, Soldier>();
-  const zombies = new Map<number, Actor>();
+  const pool: Body[] = [];
+  const taken = new Map<number, Body>();
 
   const rifleSource = await loadRifle();
   for (const [i, u] of world.units.entries()) {
@@ -128,18 +147,41 @@ export async function createActors(world: World) {
     flash.visible = false;
     rifle.muzzle.add(flash);
     group.add(a.root);
-    soldiers.set(u.id, Object.assign(a, { rifle, flash, aim: 0, kick: 0, shot: -1 }));
+    soldiers.set(u.id, Object.assign(a, { rifle, flash, aim: 0, kick: 0, shot: -1, legs: 0, blow: 1, struck: -1 }));
   }
-  for (const z of world.zombies) {
-    const a = await actor(ZOMBIES[(z.id * 5) % ZOMBIES.length], 'lurch', 'zombie', z.id);
-    a.root.scale.setScalar(0.93 + ((z.id * 37) % 13) / 100);
+  const size = world.demo ? DEMO_POOL : world.zombies.length;
+  for (let i = 0; i < size; i++) {
+    const model = ((i + 1) * 5) % ZOMBIES.length;
+    const a = await actor(ZOMBIES[model], 'lurch', 'zombie', i + 1);
+    a.root.visible = false;
     group.add(a.root);
-    zombies.set(z.id, a);
+    pool.push(Object.assign(a, { model, id: null }));
   }
+
+  /** The body standing in for one zombie, taking a spare one the first time it is seen. */
+  const bodyFor = (z: Zombie): Body | undefined => {
+    let a = taken.get(z.id);
+    if (a) return a;
+    const model = (z.id * 5) % ZOMBIES.length;
+    a = pool.find((b) => b.id === null && b.model === model) ?? pool.find((b) => b.id === null);
+    if (!a) return;
+    Object.assign(a, { id: z.id, seed: z.id, phase: (z.id * 0.618) % 3, fresh: true });
+    a.root.scale.setScalar(0.93 + ((z.id * 37) % 13) / 100);
+    taken.set(z.id, a);
+    return a;
+  };
+  const release = (a: Body) => {
+    taken.delete(a.id!);
+    a.id = null;
+    a.root.visible = false;
+  };
 
   const frustum = new Frustum();
   const view = new Matrix4();
   const sphere = new Sphere(new Vector3(), 1.8);
+  const spare = new Vector3();
+  const tilt = new Quaternion(), aimed = new Quaternion();
+  const living = new Set<number>();
 
   /** Follow the sim: position, facing, pace, and how far through dying. Returns false when nothing moved. */
   const follow = (a: Actor, e: Unit | Zombie, dt: number): boolean => {
@@ -150,6 +192,7 @@ export async function createActors(world: World) {
     a.z += (e.z - a.z) * ease;
     const moved = Math.hypot(a.x - px, a.z - pz);
     if (dt > 0) a.pace += (moved / dt - a.pace) * Math.min(1, dt * 10);
+    if (moved > 1e-4) a.heading = Math.atan2(a.x - px, a.z - pz);
     let d = e.yaw - a.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     a.yaw += d * Math.min(1, dt * 12);
@@ -164,13 +207,12 @@ export async function createActors(world: World) {
   };
 
   /** Where the body is: upright, or tipping over onto the road. */
-  const stand = (a: Actor, scale: number) => {
+  const stand = (a: Actor, scale: number, floor: number) => {
     const t = a.dead < 0 ? 0 : Math.min(1, a.dead / 0.75);
     const tip = t * t * (a.seed % 3 === 0 ? 1 : -1);
     const onWalk = Math.abs(a.x) > 5.1 && Math.abs(a.z) > 5.1 && Math.abs(a.x - 55) > 5.1;
-    a.root.position.set(a.x, (onWalk ? 0.13 : 0) - a.floor * scale * (1 - t * t) + 0.13 * t * t, a.z);
+    a.root.position.set(a.x, (onWalk ? 0.13 : 0) - floor * scale * (1 - t * t) + 0.13 * t * t, a.z);
     a.root.rotation.set(tip * Math.PI / 2, a.yaw + Math.PI, 0);
-    return t;
   };
 
   const place = (a: Actor, camera: PerspectiveCamera, kind: keyof typeof LEVELS) => {
@@ -181,10 +223,111 @@ export async function createActors(world: World) {
     setLevel(a, LEVELS[kind].findIndex((l) => far * (camera.fov / 70) < l.within));
   };
 
+  /** Collapse from whatever was last drawn alive. */
+  const fall = (a: Actor) => {
+    const f = a.fall;
+    for (let i = 0; i < 3; i++) f.root[i] = a.pose.root[i];
+    for (const name in a.pose.bones) {
+      const q = (f.bones[name] ??= [0, 0, 0, 1]);
+      for (let i = 0; i < 4; i++) q[i] = a.pose.bones[name][i];
+    }
+    collapse(f, Math.min(1, a.dead / 0.75), a.seed);
+    a.character.apply(f);
+  };
+
+  const soldier = (w: World, u: Unit, a: Soldier, camera: PerspectiveCamera, dt: number, hidden: number | null) => {
+    const moving = follow(a, u, dt);
+    const shot = w.events.findLast((e) => e.type === 'shot' && e.by === u.id);
+    if (shot && shot.tick !== a.shot) { a.shot = shot.tick; a.kick = 1; a.flash.rotation.z = Math.random() * 6.3; }
+    const blow = w.events.findLast((e) => e.type === 'melee' && e.by === u.id);
+    if (blow && blow.tick !== a.struck) { a.struck = blow.tick; a.blow = 0; }
+    a.kick = Math.max(0, a.kick - dt * 8);
+    a.blow = Math.min(1, a.blow + dt * 3);
+    a.flash.visible = u.alive && !!shot && w.tick - shot.tick <= 1;
+    const aiming = u.alive && (u.targetId !== null || u.driver === 'player' || (shot && w.tick - shot.tick < 30));
+    a.aim += ((aiming ? 1 : 0) - a.aim) * Math.min(1, dt * 7);
+    // a little under the floor standing, so bent knees in the stride do not leave the boots floating
+    stand(a, 1, a.floor);
+    place(a, camera, 'soldier');
+    if (u.id === hidden) a.root.visible = false;
+    // the fallen are posed even off screen, or they freeze halfway down
+    if (!moving || (!a.root.visible && u.alive)) return;
+    if (!u.alive) return fall(a);
+    const { ready, aim } = a.character.poses;
+    const f = mix(a.pose, ready, aim, a.aim);
+
+    // Legs from the recordings, turned the way of travel and run backwards when backing off.
+    const amount = Math.min(1, a.pace / 0.8);
+    let way = a.heading - (a.yaw + Math.PI);
+    way = Math.atan2(Math.sin(way), Math.cos(way));
+    const back = Math.abs(way) > 1.75;
+    if (back) way -= Math.sign(way) * Math.PI;
+    a.legs += (Math.max(-1.4, Math.min(1.4, way)) - a.legs) * Math.min(1, dt * 8);
+    const clip = a.pace > 2.2 ? clips.run : clips.march;
+    a.phase += dt * (a.pace / clip.speed) * (clip === clips.run ? 1 : 0.8) * (back ? -1 : 1);
+    const [x, , z] = f.root;
+    play(f, clip, a.phase, amount, LEGS);
+    f.root[0] = x;
+    f.root[2] = z;
+    turn(f, LEGS.map((n) => n.slice('mixamorig'.length)), UP, a.legs * amount);
+
+    const pitch = u.pitch * a.aim;
+    turn(f, UPPER.map((n) => n.slice('mixamorig'.length)), ACROSS, -pitch);
+    if (a.blow < 1) lunge(f, a.blow);
+    recoil(f, a.kick);
+    if (a.hurt) flinch(f, a.hurt * 0.6, a.seed % 2 ? 1 : -1);
+    a.character.apply(f);
+
+    const from = ready.rifle, to = aim.rifle;
+    const gun = a.rifle.group;
+    gun.position.set(...from.position).lerp(spare.set(...to.position), a.aim);
+    gun.position.z += Math.sin(a.blow * Math.PI) * 0.3 - a.kick * 0.025;
+    gun.position.y -= CHEST;
+    tilt.setFromAxisAngle(ACROSS, -pitch);
+    gun.position.applyQuaternion(tilt);
+    gun.position.y += CHEST;
+    gun.quaternion.set(...from.quaternion).slerp(aimed.set(...to.quaternion), a.aim).premultiply(tilt);
+  };
+
+  const zombie = (z: Zombie, a: Body, camera: PerspectiveCamera, dt: number) => {
+    const moving = follow(a, z, dt);
+    // the recordings stand on the floor already
+    stand(a, a.root.scale.y, 0);
+    place(a, camera, 'zombie');
+    if (!moving || (!a.root.visible && z.alive)) return;
+    if (!z.alive) return fall(a);
+    const { lurch, reach } = a.character.poses;
+    // arms come up as they close in
+    const near = z.attackCooldown > 0 ? 1 : 0.2 + 0.2 * Math.sin(z.id);
+    const hunched = mix(a.fall, lurch, reach, near);
+    const f = mix(a.pose, lurch, reach, near);
+    const gait: Clip = z.speed > 2 ? clips.run : z.id % 3 === 0 ? clips.limp : clips.walk;
+    const amount = Math.min(1, a.pace / 0.5);
+    a.phase += dt * (amount > 0.5 ? a.pace / gait.speed : 1);
+    f.root[0] = f.root[1] = f.root[2] = 0;
+    play(f, clips.idle, a.phase, 1);
+    play(f, gait, a.phase, amount);
+    // keep the dead man's hunch and hands over the living recording
+    for (const [names, weight] of [[UPPER_SPINE, 0.5], [ARMS, 0.7 + 0.3 * near]] as const) {
+      for (const name of names) {
+        const to = hunched.bones[name], q = f.bones[name];
+        if (!to || !q) continue;
+        tilt.set(...q).slerp(aimed.set(...to), weight);
+        q[0] = tilt.x; q[1] = tilt.y; q[2] = tilt.z; q[3] = tilt.w;
+      }
+    }
+    // a bite starts when the cooldown is set to its full 33 steps
+    if (z.attackCooldown > 18) lunge(f, (33 - z.attackCooldown) / 15);
+    if (z.stun) flinch(f, Math.min(1, z.stun / 12) * 1.6, z.id % 2 ? 1 : -1);
+    else if (a.hurt) flinch(f, a.hurt, z.id % 2 ? 1 : -1);
+    a.character.apply(f);
+  };
+
   return {
     group,
     reset() {
-      for (const a of [...soldiers.values(), ...zombies.values()]) a.fresh = true;
+      for (const a of soldiers.values()) a.fresh = true;
+      for (const a of [...taken.values()]) release(a);
     },
     position: (id: number) => soldiers.get(id)!,
     muzzle(id: number, into: Vector3): Vector3 {
@@ -194,57 +337,15 @@ export async function createActors(world: World) {
       camera.updateMatrixWorld();
       frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
 
-      for (const u of w.units) {
-        const a = soldiers.get(u.id)!;
-        const moving = follow(a, u, dt);
-        const shot = w.events.findLast((e) => e.type === 'shot' && e.by === u.id);
-        if (shot && shot.tick !== a.shot) { a.shot = shot.tick; a.kick = 1; a.flash.rotation.z = Math.random() * 6.3; }
-        a.kick = Math.max(0, a.kick - dt * 8);
-        a.flash.visible = u.alive && !!shot && w.tick - shot.tick <= 1;
-        const aiming = u.alive && (u.targetId !== null || u.driver === 'player' || (shot && w.tick - shot.tick < 30));
-        a.aim += ((aiming ? 1 : 0) - a.aim) * Math.min(1, dt * 7);
-        stand(a, 1);
-        place(a, camera, 'soldier');
-        if (u.id === hidden) a.root.visible = false;
-        // the fallen are posed even off screen, or they freeze halfway down
-        if (!moving || (!a.root.visible && u.alive)) continue;
-        const { ready, aim } = a.character.poses;
-        const f = mix(a.pose, ready, aim, a.aim);
-        if (u.alive) {
-          const amount = Math.min(1, a.pace / 3);
-          a.phase += (a.pace * dt * Math.PI) / 0.75;
-          soldierWalk(f, a.phase, amount);
-          recoil(f, a.kick);
-          if (a.hurt) flinch(f, a.hurt * 0.6, a.seed % 2 ? 1 : -1);
-        } else collapse(f, Math.min(1, a.dead / 0.75), a.seed);
-        a.character.apply(f);
-        const from = ready.rifle, to = aim.rifle;
-        a.rifle.group.position.set(...from.position).lerp(sphere.center.set(...to.position), a.aim);
-        a.rifle.group.position.z -= a.kick * 0.025;
-        a.rifle.group.quaternion.set(...from.quaternion).slerp(a.rifle.group.quaternion.clone().set(...to.quaternion), a.aim);
-      }
-
+      for (const u of w.units) soldier(w, u, soldiers.get(u.id)!, camera, dt, hidden);
+      // bodies the sim has cleared away give up their place first
+      living.clear();
+      for (const z of w.zombies) living.add(z.id);
+      for (const a of [...taken.values()]) if (!living.has(a.id!)) release(a);
       for (const z of w.zombies) {
-        const a = zombies.get(z.id)!;
-        const moving = follow(a, z, dt);
-        stand(a, a.root.scale.y);
-        place(a, camera, 'zombie');
-        if (!moving || (!a.root.visible && z.alive)) continue;
-        const { lurch, reach } = a.character.poses;
-        // arms come up as they close in
-        const near = z.alive && z.attackCooldown > 0 ? 1 : z.alive && z.awake ? 0.25 + 0.2 * Math.sin(z.id) : 0;
-        const f = mix(a.pose, lurch, reach, near);
-        if (z.alive) {
-          const amount = Math.min(1, a.pace / 2.2);
-          a.phase += dt * (z.awake ? 1 + a.pace * 2.6 : 0.7) * (0.85 + (z.id % 7) * 0.05);
-          zombieWalk(f, a.phase, amount, (z.id * 0.618) % 1);
-          // a bite starts when the cooldown is set to its full 33 steps
-          if (z.attackCooldown > 18) lunge(f, (33 - z.attackCooldown) / 15);
-          if (a.hurt) flinch(f, a.hurt, z.id % 2 ? 1 : -1);
-        } else collapse(f, Math.min(1, a.dead / 0.75), a.seed);
-        a.character.apply(f);
+        const a = bodyFor(z);
+        if (a) zombie(z, a, camera, dt);
       }
     },
   };
 }
-

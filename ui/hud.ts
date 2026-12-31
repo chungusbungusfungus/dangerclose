@@ -24,6 +24,9 @@ const CSS = `
  background:linear-gradient(#fff,#fff) center/2px 7px no-repeat,linear-gradient(#fff,#fff) center/7px 2px no-repeat;filter:drop-shadow(0 0 1px #000)}
 #hurt{position:absolute;inset:0;box-shadow:inset 0 0 140px 50px #c0200f;opacity:0;transition:opacity .25s}
 #menu{display:flex;flex-direction:column;gap:3px}
+#screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0b0e13b8;pointer-events:auto;text-align:center}
+#screen h1{margin:0;font-size:52px;letter-spacing:.08em;text-transform:uppercase}
+#screen p{margin:0;max-width:620px}#screen button{font-size:20px;padding:10px 34px;background:#d8b64a;color:#111;font-weight:700}
 .tag{position:absolute;transform:translate(-50%,-100%);background:#10141bd9;padding:2px 8px;font-weight:700;white-space:nowrap;pointer-events:auto;cursor:pointer}
 .tag.on{background:#d8b64a;color:#111}.tag.bad{background:#e0573a;color:#111}
 `;
@@ -31,7 +34,9 @@ const CSS = `
 const bar = (health: number) => `<span class="bar"><i class="${health < 40 ? 'low' : ''}" style="width:${health}%"></i></span>`;
 const ammo = (u: Unit) => (u.reloadTicks ? 'reloading' : `${u.mag} / ${u.reserve}`);
 
-export function createHud(game: () => Game, restart: () => void) {
+const KEYS = 'WASD move &middot; Shift run &middot; mouse look &middot; left click fire &middot; right click aim &middot; R reload &middot; E strike &middot; V first or third person &middot; Tab next soldier &middot; F overhead &middot; P pause';
+
+export function createHud(game: () => Game, restart: () => void, resume: () => void = () => {}) {
   const style = document.createElement('style');
   style.textContent = CSS;
   const root = document.createElement('div');
@@ -63,6 +68,7 @@ export function createHud(game: () => Game, restart: () => void) {
   let menuAt: { x: number; z: number } | null = null;
   const closeMenu = () => { menuAt = null; set(menu, ''); };
   closeMenu();
+  const screen = make('screen', '');
 
   // pointerdown, not click: the panels are redrawn as numbers change.
   root.addEventListener('pointerdown', (e) => {
@@ -77,6 +83,7 @@ export function createHud(game: () => Game, restart: () => void) {
     if (act === 'take') g.takeControl();
     if (act === 'jump') g.keyDown('KeyJ'), g.keyUp('KeyJ');
     if (act === 'restart') restart();
+    if (act === 'play') resume();
     if (act === 'order' && menuAt) { g.order(arg as OrderKind, menuAt.x, menuAt.z); closeMenu(); }
   });
 
@@ -103,7 +110,15 @@ export function createHud(game: () => Game, restart: () => void) {
 
       const zombies = w.zombies.filter((z) => z.alive).length;
       const living = (id: number) => g.members(id).filter((m) => m.alive).length;
-      set(goal, `<b>Hold both intersections</b><br>Zombies left ${zombies}<br>${w.groups.map((gr) => `${gr.name} ${living(gr.id)}/${g.members(gr.id).length}`).join(' &middot; ')}`);
+      const d = w.demo;
+      set(goal, d
+        ? `<b>${d.wave ? `Wave ${d.wave}` : 'Get ready'}</b><br>${d.toSpawn || zombies ? `Dead still coming ${zombies + d.toSpawn}` : 'Next wave coming'}<br>Kills ${g.kills} &middot; Squad ${living(1)}/${g.members(1).length}`
+        : `<b>Hold both intersections</b><br>Zombies left ${zombies}<br>${w.groups.map((gr) => `${gr.name} ${living(gr.id)}/${g.members(gr.id).length}`).join(' &middot; ')}`);
+      set(screen, !d ? '' : !g.started
+        ? `<h1>Danger Close</h1><p>Hold the crossroads. They come from all four streets, and they do not stop.</p><button data-act="play">Start (Enter)</button><p><small>${KEYS}</small></p>`
+        : g.over
+          ? `<h1>${g.over.name} is dead</h1><p>Wave ${g.over.wave} &middot; ${g.over.kills} kills</p><button data-act="restart">Fight again (Enter)</button>`
+          : g.paused ? `<h1>Paused</h1><button data-act="play">Resume (P)</button><p><small>${KEYS}</small></p>` : '');
 
       set(squad, first ? '' :
         `<div>${w.groups.map((gr) => `<button class="${gr.id === g.selectedGroup ? 'on' : ''}" data-act="group" data-arg="${gr.id}">${gr.id} ${gr.name}</button>`).join(' ')}
@@ -114,7 +129,7 @@ export function createHud(game: () => Game, restart: () => void) {
 
       const over = !living(1) && !living(2);
       const won = !zombies && !over;
-      set(state, over || won
+      set(state, d ? (g.speed === 'paused' ? 'PAUSED (Space)' : g.speed === 'slow' ? 'SLOW (Shift+Space)' : '') : over || won
         ? `${won ? 'Horde cleared' : 'Both groups are lost'} &nbsp;<button data-act="restart">New fight (Enter)</button>`
         : g.speed === 'normal'
           ? (g.deathNotice && w.tick - g.deathNotice.tick < 150 ? `${g.deathNotice.name} is dead` : '')
@@ -125,7 +140,7 @@ export function createHud(game: () => Game, restart: () => void) {
       set(health, first && u ? `<b>${u.name}</b>, ${u.role}, ${w.groups.find((gr) => gr.id === u.groupId)!.name}<br>Health ${u.health}${bar(u.health)}${u.role === 'medic' ? `Medical supplies ${u.supplies}: stand still beside the wounded` : ''}` : '');
       set(ammoBox, first && u ? `${WEAPONS[u.role].name} &nbsp;<b>${u.mag}</b> / ${u.reserve}${u.reloadTicks ? '<br>Reloading' : u.mag === 0 ? '<br>R to reload' : ''}` : '');
       set(hint, first
-        ? `${locked ? '' : 'Click to grab the mouse, or drag / arrow keys to look.<br>'}WASD move, Shift run, click fire, R reload, Tab next soldier, 1-2 other group, F leave`
+        ? `${locked ? '' : 'Click to grab the mouse, or drag / arrow keys to look.<br>'}${d ? 'Right click aim, R reload, E strike, V view, F overhead, P pause' : 'WASD move, Shift run, click fire, R reload, Tab next soldier, 1-2 other group, F leave'}`
         : 'Click a soldier or press 1-2. Right click the ground to order. F take control. WASD pan, wheel zoom. Space pause, Shift+Space slow. J answer a call. ` numbers');
       show(cross, first);
 

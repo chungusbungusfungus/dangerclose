@@ -10,7 +10,7 @@ import { streetLights } from '../effects/streetlights.ts';
 import { fire, smoke, tracer } from '../effects/combat.ts';
 import { bloodPool } from '../effects/contact.ts';
 import { createActors } from './actors.ts';
-import { BOUNDS, B_X, type World } from '../sim/index.ts';
+import { BOUNDS, B_X, DEMO_END, type World } from '../sim/index.ts';
 
 const MAX_TRACERS = 40;
 const MAX_PUFFS = 20;
@@ -24,16 +24,18 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
   const lighting = await createLighting(scene, renderer, time, {
     sunDirection: time === 'day' ? new Vector3(-0.45, 0.62, 0.5) : new Vector3(-0.5, 0.55, 0.45),
   });
-  const level = await createLevel(world.boxes, time);
+  const level = await createLevel(world.boxes, time, !!world.demo);
   scene.add(level.group);
   if (time === 'night') scene.add(streetLights(level.lamps.filter((_, i) => i % 4 < 2), 1));
   const actors = await createActors(world);
   scene.add(actors.group);
 
-  // burning at the far ends of the two streets, outside the play area
-  for (const [x, size, seed] of [[-1.5, 2.2, 11], [B_X + 2, 1.6, 23]]) {
-    scene.add(fire(new Vector3(x, 0, BOUNDS.minZ + 1), size, 80, seed));
-    scene.add(smoke(new Vector3(x, 1.5, BOUNDS.minZ), { count: 50, spread: new Vector3(3, 16, 3), size: 2.4, glow: 0xff7a2a, opacity: 0.7, grow: 1.6, colour: 0x57504a, seed }));
+  // burning at the far ends of the streets, outside the play area (the demo's is behind its north wall)
+  const burning = world.demo ? [[-1.5, 2.2, 11]] : [[-1.5, 2.2, 11], [B_X + 2, 1.6, 23]];
+  const burnZ = world.demo ? -DEMO_END - 9 : BOUNDS.minZ + 1;
+  for (const [x, size, seed] of burning) {
+    scene.add(fire(new Vector3(x, 0, burnZ), size, 80, seed));
+    scene.add(smoke(new Vector3(x, 1.5, burnZ - 1), { count: 50, spread: new Vector3(3, 16, 3), size: 2.4, glow: 0xff7a2a, opacity: 0.7, grow: 1.6, colour: 0x57504a, seed }));
   }
 
   const ringGeometry = new RingGeometry(0.55, 0.68, 32).rotateX(-Math.PI / 2);
@@ -79,7 +81,7 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
   const pools = new Group();
   scene.add(pools);
 
-  const seen = new Set<object>();
+  let seen = new WeakSet<object>();
   const bled = new Set<number>();
   const live: { m: (typeof tracers)[number]; from: Vector3; way: Vector3; length: number; age: number }[] = [];
   const q = new Quaternion();
@@ -101,7 +103,7 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
     reset(next: World) {
       world = next;
       actors.reset();
-      seen.clear();
+      seen = new WeakSet();
       bled.clear();
       pools.clear();
       sync();
@@ -125,11 +127,15 @@ export async function createWorldView(renderer: WebGPURenderer, initial: World, 
         if (z.alive || bled.has(z.id)) continue;
         bled.add(z.id);
         pools.add(bloodPool(new Vector3(z.x, 0.006, z.z), 0.4 + (z.id % 5) * 0.07, z.id));
+        // the oldest stains go as the bodies do
+        if (pools.children.length > 60) pools.remove(pools.children[0]);
       }
 
       for (const e of world.events) {
-        if (e.type !== 'shot' || seen.has(e)) continue;
+        if (seen.has(e)) continue;
         seen.add(e);
+        if (e.type === 'melee' && e.hit) puff(blood, nextBlood++, e.to);
+        if (e.type !== 'shot') continue;
         const own = muzzle && e.by === selection.hidden;
         const from = own ? muzzle.clone() : actors.muzzle(e.by, new Vector3());
         const to = new Vector3(...e.to);

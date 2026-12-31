@@ -33,7 +33,7 @@ export function mix(out: Frame, from: PoseData, to: PoseData, t: number): Frame 
   return out;
 }
 
-function turn(f: Frame, names: string[], axis: Vector3, angle: number) {
+export function turn(f: Frame, names: string[], axis: Vector3, angle: number) {
   if (!angle) return;
   b.setFromAxisAngle(axis, angle);
   for (const name of names) {

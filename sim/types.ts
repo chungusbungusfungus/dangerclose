@@ -15,7 +15,7 @@ export interface CoverPoint { x: number; z: number; yaw: number; boxId: number }
 export interface Slot { x: number; z: number; yaw: number; coverId: number | null }
 export interface Point { x: number; z: number }
 
-export interface PlayerInput { moveX: number; moveZ: number; run: boolean; yaw: number; pitch: number; fire: boolean }
+export interface PlayerInput { moveX: number; moveZ: number; run: boolean; yaw: number; pitch: number; fire: boolean; aim?: boolean }
 
 export interface Unit {
   id: number;
@@ -35,6 +35,8 @@ export interface Unit {
   path: Point[];
   targetId: number | null;
   aimTicks: number;
+  hurtTick?: number;        // when last hit, for healing in the demo
+  meleeTicks?: number;      // until the next blow can be struck
 }
 
 export interface Zombie {
@@ -45,6 +47,8 @@ export interface Zombie {
   wakeTick: number;
   awake: boolean;
   attackCooldown: number;
+  stun?: number;            // ticks knocked back
+  diedTick?: number;
 }
 
 export interface Group {
@@ -63,7 +67,16 @@ export type SimEvent =
   | { tick: number; type: 'shot'; by: number; from: [number, number, number]; to: [number, number, number]; hit: Hit }
   | { tick: number; type: 'death'; id: number }
   | { tick: number; type: 'bite'; id: number; by: number }
-  | { tick: number; type: 'overrun'; groupId: number };
+  | { tick: number; type: 'overrun'; groupId: number }
+  | { tick: number; type: 'melee'; by: number; hit: boolean; to: [number, number, number] };
+
+/** The endless one-block fight. */
+export interface Waves {
+  wave: number;          // 0 before the first
+  toSpawn: number;       // still to come from the street ends
+  nextTick: number;      // next spawn, or the next wave when nothing is left
+  nextId: number;
+}
 
 export interface World {
   seed: number;
@@ -77,6 +90,7 @@ export interface World {
   controlledId: number | null;
   events: SimEvent[];
   scent: Point[];           // where the zombies last sensed soldiers; in the world so a reload matches
+  demo?: Waves;
 }
 
 export type Command =
@@ -84,4 +98,5 @@ export type Command =
   | { type: 'takeControl'; unitId: number }
   | { type: 'release' }
   | { type: 'input'; input: PlayerInput }
-  | { type: 'reload' };
+  | { type: 'reload' }
+  | { type: 'melee' };

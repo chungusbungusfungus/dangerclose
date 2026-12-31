@@ -1,11 +1,11 @@
 // The one battle. Cameras and HUDs read this; only applyCommand and step change it.
 import { separate, soldierAI, treat, walk, zombiesAI, MEDIC_SUPPLIES } from './ai.ts';
-import { fire, startReload, tickWeapon, WEAPONS } from './combat.ts';
+import { fire, melee, startReload, tickWeapon, WEAPONS } from './combat.ts';
 import { dist, random, UNIT_RADIUS } from './geom.ts';
-import { BOUNDS, B_X, buildLevel } from './level.ts';
+import { BOUNDS, B_X, buildLevel, DEMO_END } from './level.ts';
 import { buildGrid, findPath, walkablePoint, type Grid } from './nav.ts';
 import { TICKS_PER_SECOND } from './time.ts';
-import type { Command, Group, OrderKind, Role, Slot, Unit, World, Zombie } from './types.ts';
+import type { Command, Group, OrderKind, Role, Slot, Unit, Waves, World, Zombie } from './types.ts';
 
 const grids = new WeakMap<World, Grid>();
 function gridFor(w: World): Grid {
@@ -16,15 +16,17 @@ function gridFor(w: World): Grid {
 
 export interface Scenario {
   zombies?: number;   // default 50
+  demo?: boolean;     // one closed block, one squad, waves without end
 }
 
 export function createWorld(seed: number, scenario: Scenario = {}): World {
-  const { boxes, cover } = buildLevel();
+  const { boxes, cover } = buildLevel(scenario.demo);
   const w: World = {
     seed, rng: seed | 0, tick: 0, boxes, cover, groups: [], units: [], zombies: [], controlledId: null, events: [], scent: [],
   };
   // Unit and zombie IDs share one damage path, so they must never overlap however big the horde.
-  let unitId = 10001;
+  // Waves go on for ever, so the demo's soldiers are numbered far out of their reach.
+  let unitId = scenario.demo ? 1_000_001 : 10001;
   const squad = (id: number, name: string, x: number, members: [Role, string][]) => {
     w.groups.push({ id, name, order: { kind: 'hold', x, z: 0 }, overrun: false, lastAlertTick: -100000 });
     for (const [role, unitName] of members) {
@@ -36,6 +38,16 @@ export function createWorld(seed: number, scenario: Scenario = {}): World {
       });
     }
   };
+  if (scenario.demo) {
+    squad(1, 'Alpha', 0, [['sergeant', 'Hale'], ['rifleman', 'Ortiz'], ['rifleman', 'Baker']]);
+    const places: [number, number, number][] = [[0, 3.5, 0], [-4.7, 1.6, Math.PI / 2], [4.7, 1.6, -Math.PI / 2]];
+    w.units.forEach((u, i) => {
+      const [x, z, yaw] = places[i];
+      Object.assign(u, { x, z, yaw, slot: { x, z, yaw, coverId: null } });
+    });
+    w.demo = { wave: 0, toSpawn: 0, nextTick: 3 * TICKS_PER_SECOND, nextId: 1 };
+    return w;
+  }
   squad(1, 'Alpha', 0, [['sergeant', 'Hale'], ['rifleman', 'Ortiz'], ['rifleman', 'Baker'], ['gunner', 'Nowak'], ['medic', 'Reed']]);
   squad(2, 'Bravo', B_X, [['sergeant', 'Imani'], ['rifleman', 'Park'], ['gunner', 'Vale'], ['rifleman', 'Cole']]);
   for (const g of w.groups) {
@@ -71,6 +83,52 @@ function spawnZombies(w: World, count: number): void {
       }
     }
   }
+}
+
+const MAX_ALIVE = 40;
+const MAX_BODIES = 48;
+const HEAL_AFTER = 5 * TICKS_PER_SECOND;
+
+/** The demo: waves from the four street ends, fresh ammunition each wave, and slow healing out of a fight. */
+function runWaves(w: World, d: Waves): void {
+  let alive = 0;
+  const bodies: Zombie[] = [];
+  for (const z of w.zombies) if (z.alive) alive++; else bodies.push(z);
+  if (bodies.length > MAX_BODIES) {
+    const gone = new Set(bodies.sort((a, b) => a.diedTick! - b.diedTick!).slice(0, bodies.length - MAX_BODIES));
+    w.zombies = w.zombies.filter((z) => !gone.has(z));
+  }
+
+  for (const u of w.units) {
+    if (u.alive && u.health < 100 && w.tick % 2 === 0 && w.tick - (u.hurtTick ?? 0) > HEAL_AFTER) u.health++;
+  }
+
+  if (!d.toSpawn && !alive) {
+    // cleared: a short breather, then the next one
+    if (d.nextTick < w.tick) d.nextTick = w.tick + 6 * TICKS_PER_SECOND;
+    if (d.nextTick > w.tick) return;
+    d.wave++;
+    d.toSpawn = 8 + 4 * d.wave;
+    for (const u of w.units) {
+      if (!u.alive) continue;
+      u.mag = WEAPONS[u.role].mag;
+      u.reserve = WEAPONS[u.role].reserve;
+      u.reloadTicks = 0;
+    }
+  }
+  if (!d.toSpawn || w.tick < d.nextTick || alive >= MAX_ALIVE) return;
+  d.nextTick = w.tick + Math.max(6, 24 - d.wave * 2);
+  d.toSpawn--;
+  const end = Math.floor(random(w) * 4);
+  const out = DEMO_END - 2 - random(w) * 3, across = (random(w) - 0.5) * 11;
+  const p = walkablePoint(gridFor(w),
+    end < 2 ? across : end === 2 ? -out : out, end === 0 ? -out : end === 1 ? out : across);
+  const runner = random(w) < Math.min(0.3, 0.04 * d.wave);
+  w.zombies.push({
+    id: d.nextId++, x: p.x, z: p.z, yaw: Math.atan2(p.x, p.z), health: 135, alive: true,
+    speed: runner ? 3 + random(w) * 1.2 : 0.9 + random(w) * 0.4,
+    wakeTick: w.tick, awake: true, attackCooldown: 0,
+  });
 }
 
 /** Give each living member a place near the point, behind low cover where there is some. */
@@ -151,6 +209,9 @@ export function applyCommand(w: World, cmd: Command): void {
     case 'reload':
       if (driven) startReload(driven);
       break;
+    case 'melee':
+      if (driven) melee(w, driven);
+      break;
   }
 }
 
@@ -159,7 +220,7 @@ function drive(w: World, u: Unit): void {
   if (!i) return;
   const len = Math.hypot(i.moveX, i.moveZ);
   if (len > 0) {
-    const speed = i.run ? 5.2 : 3.4;
+    const speed = i.aim ? 2 : i.run ? 5.2 : 3.4;
     walk(w, u, u.x + i.moveX / len, u.z + i.moveZ / len, speed, UNIT_RADIUS);
     u.x = Math.min(BOUNDS.maxX, Math.max(BOUNDS.minX, u.x));
     u.z = Math.min(BOUNDS.maxZ, Math.max(BOUNDS.minZ, u.z));
@@ -188,6 +249,7 @@ export function step(w: World): void {
   for (const u of w.units) {
     if (!u.alive) continue;
     tickWeapon(u);
+    if (u.meleeTicks) u.meleeTicks--;
     const x = u.x, z = u.z;
     if (u.driver === 'player') drive(w, u);
     else soldierAI(w, grid, u);
@@ -196,7 +258,8 @@ export function step(w: World): void {
   }
   zombiesAI(w, grid);
   separate(w);
-  if (w.tick % 15 === 0) watchForOverrun(w);
+  if (w.demo) runWaves(w, w.demo);
+  else if (w.tick % 15 === 0) watchForOverrun(w);
   const keep = w.tick - 2 * TICKS_PER_SECOND;
   if (w.events.length && w.events[0].tick < keep) w.events = w.events.filter((e) => e.tick >= keep);
 }
