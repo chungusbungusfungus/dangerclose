@@ -12,7 +12,8 @@ All building happens on Nathan's Omen (Windows, NVIDIA RTX, Unreal already insta
 - Ask Nathan before installing anything, accepting terms, spending money or making accounts.
 - Prove each step: a screenshot or short clip from the running game and `stat unit` / `stat fps` numbers.
 - Few agents, short chats. Say what was not checked.
-- Log every outside asset in `ASSETS.md` before use. Sources already checked are listed in `POLISH.md`.
+- Log every outside asset in `ASSETS.md` before use. Sources already checked are listed in `POLISH.md`. Sonniss:
+  downloading accepts its licence (which also bans AI training), so ask Nathan first.
 - The complaints in `POLISH.md` ("What Nathan said") are requirements here too: sound with depth and not from
   every zombie, soldiers with human voices, believable deaths and close attacks, good rubble, no frame drops.
 
