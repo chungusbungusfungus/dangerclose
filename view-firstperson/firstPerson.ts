@@ -2,9 +2,10 @@
 import {
   Euler, Group as Node3, PointLight, Quaternion, Vector3, type PerspectiveCamera, type SkinnedMesh,
 } from 'three/webgpu';
-import { EYE_HEIGHT, type Unit, type World } from '../sim/index.ts';
+import { EYE_HEIGHT, WEAPONS, type Unit, type World } from '../sim/index.ts';
 import type { Pose } from '../view-overseer/camera.ts';
 import { loadCharacter } from '../characters/load.ts';
+import { reloadHands } from '../characters/reload.ts';
 import { frame, mix } from '../characters/animate.ts';
 import { loadRifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
@@ -18,6 +19,9 @@ export function firstPersonPose(position: { x: number; z: number }, yaw: number,
     near: 0.03,
   };
 }
+
+/** How far through a reload, 0 when not reloading. */
+export const reloadProgress = (u: Unit) => (u.reloadTicks ? 1 - (u.reloadTicks - 0.5) / WEAPONS[u.role].reloadTicks : 0);
 
 export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay) {
   const arms = await loadCharacter('arms');
@@ -46,6 +50,7 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
   let kick = 0, lastShot = 0, raise = 0, bob = 0, reload = 0, sights = 0, blow = 1, struck = -1;
   const sightNode = rifle.group.getObjectByName('sight')!;
   const sightAt = new Vector3();
+  const grip = new Vector3(0.12, -0.22, -0.28), turned = new Vector3(), elbow = new Vector3(), shoulder = new Vector3();
   let last: { x: number; z: number } | null = null;
   return {
     /** Where the gun ends, in the world. */
@@ -85,11 +90,18 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
       const jab = Math.sin(blow * Math.PI);
       const loose = 1 - sights * 0.85;
       root.position.set(
-        Math.cos(bob / 2) * 0.008 * sway * loose - jab * 0.08,
-        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway * loose - reload * 0.04 + jab * 0.03,
-        kick * 0.035 - jab * 0.28,
+        Math.cos(bob / 2) * 0.008 * sway * loose - reload * 0.06 - jab * 0.08,
+        -Math.abs(Math.sin(bob / 2)) * 0.012 * sway * loose + reload * 0.15 + jab * 0.03,
+        kick * 0.035 - reload * 0.07 - jab * 0.28,
       );
-      root.rotation.set(kick * 0.028 * loose - reload * 0.16, reload * 0.12 + jab * 0.5, reload * 0.45);
+      root.rotation.set(kick * 0.028 * loose, jab * 0.5, 0);
+      if (reload > 0.001) {
+        // muzzle up and rolled over about the grip, so the magazine can be seen going in and out
+        root.rotation.x += reload * 0.24;
+        root.rotation.y += reload * 0.1;
+        root.rotation.z -= reload * 0.3;
+        root.position.add(grip).sub(turned.copy(grip).applyEuler(root.rotation));
+      }
       if (sights > 0.001) {
         // bring the sight onto the middle of the screen
         root.updateWorldMatrix(true, true);
@@ -97,6 +109,9 @@ export async function createViewModel(camera: PerspectiveCamera, time: TimeOfDay
         root.position.x -= sightAt.x * sights;
         root.position.y -= sightAt.y * sights;
       }
+      // elbow down and out to the left, clear of the eyes
+      reloadHands(arms.group, rifle.group, reloadProgress(unit), elbow.set(-0.3, -1, 0.3).applyQuaternion(camera.quaternion),
+        shoulder.set(-0.1, -0.32, 0.05).applyQuaternion(camera.quaternion));
     },
   };
 }

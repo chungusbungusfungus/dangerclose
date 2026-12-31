@@ -34,7 +34,7 @@ const CSS = `
 const bar = (health: number) => `<span class="bar"><i class="${health < 40 ? 'low' : ''}" style="width:${health}%"></i></span>`;
 const ammo = (u: Unit) => (u.reloadTicks ? 'reloading' : `${u.mag} / ${u.reserve}`);
 
-const KEYS = 'WASD move &middot; Shift run &middot; mouse look &middot; left click fire &middot; right click aim &middot; R reload &middot; E strike &middot; V first or third person &middot; Tab next soldier &middot; F overhead &middot; P pause';
+const KEYS = 'WASD move &middot; Shift run &middot; mouse look &middot; left click fire &middot; right click aim &middot; R reload &middot; E strike &middot; V first or third person &middot; Tab next soldier &middot; F overhead &middot; P pause &middot; M sound off';
 
 export function createHud(game: () => Game, restart: () => void, resume: () => void = () => {}) {
   const style = document.createElement('style');

@@ -8,6 +8,8 @@ import { loadCharacter, type Character } from '../characters/load.ts';
 import { bake, fewerStrands } from '../characters/crowd.ts';
 import { flinch, frame, lunge, mix, recoil, turn, type Frame } from '../characters/animate.ts';
 import { LEGS, loadClips, play, type Clip } from '../characters/clips.ts';
+import { reloadHands } from '../characters/reload.ts';
+import { reloadProgress } from '../view-firstperson/firstPerson.ts';
 import { startFall, type Fall } from '../characters/fall.ts';
 import { loadRifle, type Rifle } from '../weapons/rifle.ts';
 import { muzzleFlash } from '../effects/combat.ts';
@@ -340,6 +342,8 @@ export async function createActors(world: World) {
     gun.position.applyQuaternion(tilt);
     gun.position.y += CHEST;
     gun.quaternion.set(...from.quaternion).slerp(aimed.set(...to.quaternion), a.aim).premultiply(tilt);
+    // elbow down and out to the soldier's own left
+    reloadHands(a.character.group, gun, reloadProgress(u), spare.set(0.5, -1, 0).applyQuaternion(a.root.quaternion));
   };
 
   const zombie = (w: World, z: Zombie, a: Body, camera: PerspectiveCamera, dt: number) => {

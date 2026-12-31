@@ -7,6 +7,7 @@ import { shoulderCamera } from './aim.ts';
 import { createViewModel, firstPersonPose } from '../view-firstperson/firstPerson.ts';
 import { createHud } from '../ui/hud.ts';
 import { createPerfDisplay } from '../ui/perf.ts';
+import { createSound } from '../audio/sound.ts';
 import { createPost } from '../effects/post.ts';
 import { setQuality, type Tier } from '../effects/quality.ts';
 import { backendName } from './renderer.ts';
@@ -31,10 +32,23 @@ export async function startGame(renderer: WebGPURenderer) {
   view.scene.add(camera);
   const render = createPost(renderer, view.scene, camera);
 
+  // Browsers only let sound start after a key or a click. M mutes.
+  let audio: AudioContext | null = null;
+  let sound: ReturnType<typeof createSound> | null = null;
+  const hear = () => {
+    if (!audio) {
+      try { audio = new AudioContext(); } catch { return; }
+      sound = createSound(audio);
+      sound.reset(game.world);
+    }
+  };
+  for (const type of ['keydown', 'pointerdown']) addEventListener(type, hear, true);
+
   const restart = () => {
     game = new Game(++seed, scenario);
     game.play();
     view.reset(game.world);
+    sound?.reset(game.world);
     focusSeen = -1;
     subject = null;
     switching = 1;
@@ -91,6 +105,7 @@ export async function startGame(renderer: WebGPURenderer) {
     // Browser shortcuts (Ctrl+R, Cmd+Tab) are not game keys, and their key-up often never arrives.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.repeat) return;
+    if (e.code === 'KeyM' && sound) { sound.muted = !sound.muted; return; }
     if (game.world.demo) {
       if (e.code === 'Enter' && game.over) return restart();
       if (e.code === 'Enter' && game.held) { game.play(); if (game.mode === 'first') lock(); return; }
@@ -245,6 +260,15 @@ export async function startGame(renderer: WebGPURenderer) {
       cascades.updateFrustums();
     }
 
+    if (audio && sound) {
+      // silent while the start, pause or death screen holds the game
+      if (game.held) void audio.suspend();
+      else {
+        if (audio.state === 'suspended') void audio.resume();
+        const at = camera.position;
+        sound.update(game.world, { x: driven?.x ?? at.x, z: driven?.z ?? at.z - 8, yaw: driven ? game.look.yaw : 0 }, dt, driven);
+      }
+    }
     hud.update(project, locked());
     render();
     perf.frame({ simMs, zombies: game.world.zombies.filter((z) => z.alive).length });
