@@ -18,6 +18,9 @@ WIDTH, HEIGHT = 320, 360
 QUOKKA = "/Game/ZombieAnimationPack"
 COSINDRA = "/Game/InfectedNPCSampler"
 GEM = "/Game/FreeZombieVol1"
+DARKANIA = "/Game/DramaticDeath"  # CC BY 4.0, credit Darkania Works
+# long death performances: fewer frames a second, more seconds, so the review page stays small
+SLOW = {"Darkania": (6, 10.0)}
 
 PACKS = {
     "QuokkaVoid": (
@@ -34,6 +37,11 @@ PACKS = {
         GEM + "/Demo/Characters/Mannequins/Meshes/SKM_Quinn_Simple",
         GEM + "/Animations",
         ["Attack", "Shot"],
+    ),
+    "Darkania": (
+        DARKANIA + "/Demo/ControlRig/Characters/Mannequins/Meshes/SKM_Manny_Simple",
+        DARKANIA + "/Animations",
+        ["SK_DramaticDeath"],
     ),
 }
 
@@ -80,9 +88,10 @@ for pack, (mesh_path, folder, prefixes) in PACKS.items():
         name = anim.get_name()
         if isinstance(anim, unreal.AnimSequence) and any(name.startswith(p) for p in prefixes):
             length = anim.get_play_length()
-            frames = max(2, int(min(length, MAX_SECONDS) * FPS))
+            fps, longest = SLOW.get(pack, (FPS, MAX_SECONDS))
+            frames = max(2, int(min(length, longest) * fps))
             meshes[pack] = mesh
-            clips.append({"pack": pack, "name": name, "seconds": round(length, 2), "frames": frames, "anim": anim})
+            clips.append({"pack": pack, "name": name, "seconds": round(length, 2), "frames": frames, "fps": fps, "anim": anim})
 unreal.log("AUDITION %d clips" % len(clips))
 
 os.makedirs(OUT, exist_ok=True)
@@ -92,7 +101,7 @@ state = {"clip": 0, "frame": 0, "wait": 120}  # first wait lets shaders compile
 
 def pose():
     clip = clips[state["clip"]]
-    actor.skeletal_mesh_component.set_position(state["frame"] / FPS, False)
+    actor.skeletal_mesh_component.set_position(state["frame"] / clip["fps"], False)
 
 
 def start_clip():

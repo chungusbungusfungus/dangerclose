@@ -21,12 +21,13 @@ sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie
 J (or backquote) for the frame rate, radio calls moved to T.
 
 ## R1 so far
-- Downloaded: Game Animation Sample (`D:\Unreal\Projects\GameAnimationSample`), three zombie packs in
+- Downloaded: Game Animation Sample (`D:\Unreal\Projects\GameAnimationSample`), four zombie packs in
   `unreal/Content/` (not in git). Terms accepted by Nathan 2026-12-31.
-- 25 zombie motions auditioned: `unreal/Tools/audition.ps1`, then `node unreal/Tools/review-page.mjs`.
+- 36 zombie motions auditioned (with Darkania Works' 11 deaths, CC BY 4.0, credit required): `unreal/Tools/audition.ps1`, then `node unreal/Tools/review-page.mjs`.
 - Casting stage: `unreal/Tools/casting.ps1`, old free models in rest pose. A baseline, not the new look.
 - Not done: MetaHuman soldier and zombie, Game Animation Sample on the soldier, CMU and Quaternius motion,
-  `stat unit`. Only 2 clips are labelled deaths (3 wanted) and none is labelled a lunge.
+  `stat unit`. No clip is labelled a lunge.
+- `unreal/Tools/metahuman.ps1` is written but has never finished: without the core data the editor crashes.
 - Keep new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
   once: commit or copy what is kept before deleting.
 
@@ -53,8 +54,8 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 
 ## Waiting on Nathan
 - R1: decide the look, the motion and spending from `unreal/Proof/R1/review.html`.
-- R1: may we use the Darkania death pack? It is CC BY 4.0 (credit required), not Fab Standard. In the library,
-  not downloaded.
+- R1: MetaHumans are blocked. The launcher will not add "MetaHuman Creator core data" (1.7 GB download, 5.8 GB
+  on disk) because the engine folder is a junction to `D:\Unreal\UE_5.9`. Nathan picks how to fix that.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

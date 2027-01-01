@@ -40,8 +40,8 @@ await browser.close();
 const kind = (n) => /walk/i.test(n) ? 'Walks' : /death/i.test(n) ? 'Deaths'
   : /attack|run/i.test(n) ? 'Attacks and runs (lunge candidates)' : /burst/i.test(n) ? 'Bursts (look like blast knockdowns)' : 'Hit reactions';
 const groups = ['Walks', 'Attacks and runs (lunge candidates)', 'Deaths', 'Bursts (look like blast knockdowns)', 'Hit reactions'];
-const card = (c) => `<figure><canvas width="${W}" height="${H}" data-n="${c.frames}" data-src="${c.sheet}"></canvas>
-<figcaption><b>${c.pack}</b> ${c.name.replace(/^(anim_|A_Infected_)/, '')} · ${c.seconds}s${c.seconds > 5 ? ' (first 5s)' : ''}</figcaption></figure>`;
+const card = (c) => `<figure><canvas width="${W}" height="${H}" data-n="${c.frames}" data-fps="${c.fps}" data-src="${c.sheet}"></canvas>
+<figcaption><b>${c.pack}</b> ${c.name.replace(/^(anim_|A_Infected_|SK_)/, '')} · ${c.seconds}s${c.seconds > c.frames / c.fps + 0.2 ? ` (first ${Math.round(c.frames / c.fps)}s)` : ''}</figcaption></figure>`;
 
 writeFileSync('unreal/Proof/R1/review.html', `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -60,7 +60,7 @@ a{color:#9cc3ff}
 <p>These are the <b>old free models in their rest pose</b>. MetaHuman is accepted but not set up, so this is not the new look.</p>
 <div class="grid stills">${stills.map((s) => `<figure><img src="${s.src}" alt="${s.label}"><figcaption>${s.label}</figcaption></figure>`).join('')}</div>
 <h2>Zombie motion</h2>
-<p>Each plays on the plain mannequin at 10 frames a second. No pack labels any clip a lunge.</p>
+<p>Each plays on the plain mannequin (Darkania's long deaths at 6 frames a second). No pack labels any clip a lunge.</p>
 ${groups.map((g) => { const list = clips.filter((c) => kind(c.name) === g);
   return `<h3>${g} (${list.length})</h3><div class="grid">${list.map(card).join('')}</div>`; }).join('')}
 <h2>Licences</h2>
@@ -68,9 +68,11 @@ ${groups.map((g) => { const list = clips.filter((c) => kind(c.name) === g);
 <tr><td>QuokkaVoid, Zombie Animation Pack: Standard</td><td><a href="https://www.fab.com/eula">Fab Standard</a></td><td>Auditioned</td></tr>
 <tr><td>Cosindra, Infected NPC Sampler</td><td>Fab Standard</td><td>Auditioned</td></tr>
 <tr><td>Gem Games, Free Zombie Animations Vol. 1</td><td>Fab Standard</td><td>Auditioned</td></tr>
-<tr><td>Darkania Works, FREE Dramatic Death</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: we must credit the author</td><td>In your library, not downloaded</td></tr>
+<tr><td>Darkania Works, FREE Dramatic Death</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: we must credit the author</td><td>Auditioned</td></tr>
 <tr><td>Epic Game Animation Sample (soldier motion)</td><td>Fab Standard</td><td>Downloaded, not yet tried on the soldier</td></tr>
 <tr><td>MetaHuman</td><td><a href="https://www.metahuman.com/license">Unreal Engine licence</a>, free under $1M revenue</td><td>Not set up</td></tr></table>
+<p><b>Credit we must ship if we use it:</b> "FREE Dramatic Death – Animation Performances for NPCs &amp; Cinematics" by Darkania Works,
+<a href="https://www.fab.com/listings/5aab4fdc-7cea-4acd-b1ff-2ca3b3706c02">fab.com listing</a>, CC BY 4.0. Rendered here on the mannequin; motion unchanged.</p>
 <p>Not auditioned: the Quaternius and CMU motion from the browser game.</p>
 <h2>What money would buy</h2>
 <p><a href="https://www.fab.com/bundles/c73acccc-507f-4768-8622-c6d9f053e7ba">Complete Zombie Animation Bundle (Fab)</a>:
@@ -80,8 +82,8 @@ It would break the "free art only" decision. Military clothing and gear for Meta
 for (const canvas of document.querySelectorAll('canvas')) {
   const img = new Image(), ctx = canvas.getContext('2d'), n = +canvas.dataset.n;
   img.src = canvas.dataset.src;
-  setInterval(() => { const i = Math.floor(performance.now() / 100) % n;
-    if (img.complete) ctx.drawImage(img, i * ${W}, 0, ${W}, ${H}, 0, 0, ${W}, ${H}); }, 100);
+  setInterval(() => { const i = Math.floor(performance.now() / 1000 * canvas.dataset.fps) % n;
+    if (img.complete) ctx.drawImage(img, i * ${W}, 0, ${W}, ${H}, 0, 0, ${W}, ${H}); }, 50);
 }
 </script></body></html>`);
 console.log(`review.html: ${clips.length} clips`);
