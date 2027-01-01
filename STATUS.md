@@ -42,7 +42,6 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- Confirm: pushing barriers means moving them outward to gain ground.
 - R1: accept the licences (Game Animation Sample, Fab packs, MetaHuman).
 
 ## Decisions made since the plan

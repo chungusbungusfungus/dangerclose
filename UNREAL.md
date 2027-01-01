@@ -14,7 +14,7 @@ soldier or vehicle and hold the new line. It is one battle seen two ways.
 hold the line -> clear it -> push barriers out -> command from above -> drop back in
 ```
 
-*Reading of "progress your barriers back": the barriers move outward and you gain ground. Nathan to confirm.*
+Confirmed by Nathan 2026-12-31: the barriers move outward and you gain ground.
 
 ## What Nathan asked for (every baton must respect these)
 - Characters very realistic: as good as the mockups' mood, and far better than their models.
