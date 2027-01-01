@@ -24,24 +24,17 @@ J (or backquote) for the frame rate, radio calls moved to T.
 - Downloaded: Game Animation Sample (`D:\Unreal\Projects\GameAnimationSample`), four zombie packs in
   `unreal/Content/` (not in git). Terms accepted by Nathan 2026-12-31.
 - 36 zombie motions auditioned (with Darkania Works' 11 deaths, CC BY 4.0, credit required): `unreal/Tools/audition.ps1`, then `node unreal/Tools/review-page.mjs`.
-- Casting stage: `unreal/Tools/casting.ps1`, old free models in rest pose. A baseline, not the new look.
-- Not done: MetaHuman soldier and zombie, Game Animation Sample on the soldier, CMU and Quaternius motion,
-  `stat unit`. No clip is labelled a lunge.
-- `unreal/Tools/metahuman.ps1` is written but has never finished: without the core data the editor crashes.
-- Keep new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
-  once: commit or copy what is kept before deleting.
-
-## Paused 2027-01-01 (Nathan needed the laptop). Pick up here
-- Nathan chose **look D, night firelight**, and asked for it as a street scene with buildings and props.
-- Street: `powershell -File unreal/Tools/street.ps1` (takes several minutes) saves three pictures to
-  `unreal/Saved/Street/`. The first run worked, but no pose applied to anyone (bone names), so people stood
-  arms-out and rifles floated; fires glared and tyres stood on edge. **All fixed in the scripts, not yet
-  rendered**: the second run was stopped partway. Next: run it, check the pictures, send them to Nathan.
-- Engine: `C:\Users\natha\Epic Games\UE_5.9` is now a **real copy** (31 GB), no longer a junction. The original
-  `D:\Unreal\UE_5.9` is untouched and the scripts use it. Next: install core data into the C: copy (Epic
-  launcher, screen must be unlocked), `robocopy /MIR` C: to D:, delete the C: folder, recreate the junction
-  (or just delete the C: copy and relink if MetaHuman is dropped). Then `metahuman.ps1`.
-- `unreal/Tools/looks.py` renders the five mood options on the casting stage.
+- Casting stage: `unreal/Tools/casting.ps1`, old free models in rest pose (baseline).
+- Nathan chose **look D, night firelight**. Street scene in that look: `unreal/Tools/street.ps1` (three pictures
+  in `unreal/Saved/Street/`, sent to Nathan 2027-01-01). `looks.py` renders the five mood options.
+- MetaHuman core data is installed; `MH_Soldier` and `MH_Zombie` are built (`metahuman.ps1`, needs an Epic
+  sign-in in the PC's browser when the editor asks). They are **bare base bodies**: bald, underwear, no uniform,
+  gear or zombie damage. Pictures: `mhshots.py`, `unreal/Proof/R1/mh_*.png`.
+- The engine is back on `D:\Unreal\UE_5.9`, with the C: junction restored.
+- Not done: dressing the MetaHumans, Game Animation Sample on the soldier, CMU and Quaternius motion,
+  `stat unit`, gear price research. No clip is labelled a lunge.
+- Keep new work under `unreal/` so the browser game can be deleted later. `casting.py` and `street.py` read
+  `public/assets/`: commit or copy what is kept before deleting.
 
 ## Next
 Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLAN.md` batons and `POLISH.md` are replaced.
@@ -66,8 +59,8 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 
 ## Waiting on Nathan
 - R1: decide the look, the motion and spending from `unreal/Proof/R1/review.html`.
-- R1: MetaHumans are blocked. The launcher will not add "MetaHuman Creator core data" (1.7 GB download, 5.8 GB
-  on disk) because the engine folder is a junction to `D:\Unreal\UE_5.9`. Nathan picks how to fix that.
+- R1: free MetaHumans have no military kit or zombie damage. Keep the current free models for the gate, try to
+  dress the MetaHumans with free parts, or change the "free art only" decision.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

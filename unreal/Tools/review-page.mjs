@@ -35,6 +35,13 @@ for (const name of ['soldier_face', 'zombie_2m', 'side']) {
       src: await sheet([dataUrl(`unreal/Proof/R1/${name}_${time}.png`)], 800, 450) });
   }
 }
+const bases = [];
+for (const name of ['line_up', 'soldier_face', 'zombie_face']) {
+  for (const time of ['day', 'night']) {
+    bases.push({ label: `${name.replace('_', ' ')}, ${time}`,
+      src: await sheet([dataUrl(`unreal/Proof/R1/mh_${name}_${time}.png`)], 800, 450) });
+  }
+}
 await browser.close();
 
 const kind = (n) => /walk/i.test(n) ? 'Walks' : /death/i.test(n) ? 'Deaths'
@@ -57,8 +64,11 @@ a{color:#9cc3ff}
 <h1>R1 casting: for you to decide</h1>
 <p>Decide three things: the look, the zombie motion, and whether to spend money.</p>
 <h2>Look (baseline)</h2>
-<p>These are the <b>old free models in their rest pose</b>. MetaHuman is accepted but not set up, so this is not the new look.</p>
+<p>These are the <b>old free models in their rest pose</b>. The MetaHuman bases follow.</p>
 <div class="grid stills">${stills.map((s) => `<figure><img src="${s.src}" alt="${s.label}"><figcaption>${s.label}</figcaption></figure>`).join('')}</div>
+<h2>MetaHuman bases</h2>
+<p>Built and rigged, but <b>bare</b>: no hair, uniform, gear or zombie damage. The two use the same default body with different skin tones, so neither reads as a soldier or a zombie yet. In each line up, the two in underwear are the MetaHumans.</p>
+<div class="grid stills">${bases.map((s) => `<figure><img src="${s.src}" alt="${s.label}"><figcaption>${s.label}</figcaption></figure>`).join('')}</div>
 <h2>Zombie motion</h2>
 <p>Each plays on the plain mannequin (Darkania's long deaths at 6 frames a second). No pack labels any clip a lunge.</p>
 ${groups.map((g) => { const list = clips.filter((c) => kind(c.name) === g);
@@ -70,7 +80,7 @@ ${groups.map((g) => { const list = clips.filter((c) => kind(c.name) === g);
 <tr><td>Gem Games, Free Zombie Animations Vol. 1</td><td>Fab Standard</td><td>Auditioned</td></tr>
 <tr><td>Darkania Works, FREE Dramatic Death</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: we must credit the author</td><td>Auditioned</td></tr>
 <tr><td>Epic Game Animation Sample (soldier motion)</td><td>Fab Standard</td><td>Downloaded, not yet tried on the soldier</td></tr>
-<tr><td>MetaHuman</td><td><a href="https://www.metahuman.com/license">Unreal Engine licence</a>, free under $1M revenue</td><td>Not set up</td></tr></table>
+<tr><td>MetaHuman</td><td><a href="https://www.metahuman.com/license">Unreal Engine licence</a>, free under $1M revenue</td><td>Bases built</td></tr></table>
 <p><b>Credit we must ship if we use it:</b> "FREE Dramatic Death – Animation Performances for NPCs &amp; Cinematics" by Darkania Works,
 <a href="https://www.fab.com/listings/5aab4fdc-7cea-4acd-b1ff-2ca3b3706c02">fab.com listing</a>, CC BY 4.0. Rendered here on the mannequin; motion unchanged.</p>
 <p>Not auditioned: the Quaternius and CMU motion from the browser game.</p>

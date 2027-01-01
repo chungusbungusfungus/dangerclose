@@ -71,6 +71,9 @@ def tick(_delta):
         return
     unreal.unregister_slate_post_tick_callback(handle)
     for name, tone in CAST.items():
+        if assets.does_asset_exist("%s/%s/BP_%s" % (FOLDER, name, name)):
+            say(name + " already built")
+            continue
         try:
             make(name, tone)
         except Exception:

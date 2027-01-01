@@ -32,3 +32,6 @@ Content/ZombieAnimationPack/
 
 Content/DramaticDeath/
 Content/Street/
+
+# MetaHuman builds (about 800 MB); rebuilt by Tools/metahuman.ps1.
+Content/MetaHumans/
