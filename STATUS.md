@@ -2,7 +2,7 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** `UNREAL.md` Baton U1, in a new chat on the Omen. U0 is done (`unreal/SETUP.md`). The browser game below is kept as reference.
+**Current baton:** `UNREAL.md` Baton R1 (casting), in a new chat on the Omen. The browser game below is reference only.
 **Last finished:** U0, Unreal machine and project (tag `unreal-u0`)
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
@@ -21,7 +21,7 @@ sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie
 J (or backquote) for the frame rate, radio calls moved to T.
 
 ## Next
-Follow `UNREAL.md`. Nathan chose Unreal on 2026-12-31. `POLISH.md` is on hold.
+Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLAN.md` batons and `POLISH.md` are replaced.
 
 ## Broken or unproven
 - No frame rate measured (no GPU here); only headless WebGL2. Fast graphics draws about 1,200 calls and 5M
@@ -42,7 +42,8 @@ Follow `UNREAL.md`. Nathan chose Unreal on 2026-12-31. `POLISH.md` is on hold.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- U1: accept the Fab licences for the Game Animation Sample and any free packs.
+- Confirm: pushing barriers means moving them outward to gain ground.
+- R1: accept the licences (Game Animation Sample, Fab packs, MetaHuman).
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

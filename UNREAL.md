@@ -1,102 +1,124 @@
-# Unreal relay
+# Unreal relay: restart, same game
 
-Nathan decided on 2026-12-31: "lets just do unreal from the start now before we keep going". This replaces the
-browser work (`POLISH.md` and Three.js in `PLAN.md`). The design in `PLAN.md` and the rules in `CLAUDE.md` still
-hold. The browser game stays on this branch as a working reference; do not delete it.
+Rewritten 2026-12-31 from Nathan's new brief. The concept stays (`CLAUDE.md` rules, `PLAN.md` design and the five
+mockups). The build starts fresh in `unreal/`. The browser game and `POLISH.md` are reference only; do not delete
+them. Everything runs on Nathan's Omen.
 
-All building happens on Nathan's Omen (Windows, NVIDIA RTX, Unreal already installed, repo at
-`D:\GameDev\dangerclose`), in chats that run locally there. Cloud chats cannot reach it.
+## The game in one paragraph
+You start on a city block with **two intersections**, behind barriers, with a few soldiers. You fight in first person.
+When you have cleared enough, you **push the barriers out** and take more ground. That opens **overseer mode**: buy
+and place tanks, soldiers and support, call strikes, and, with a UAV, see the hordes coming. Then drop back into any
+soldier or vehicle and hold the new line. It is one battle seen two ways.
+
+```
+hold the line -> clear it -> push barriers out -> command from above -> drop back in
+```
+
+*Reading of "progress your barriers back": the barriers move outward and you gain ground. Nathan to confirm.*
+
+## What Nathan asked for (every baton must respect these)
+- Characters very realistic: as good as the mockups' mood, and far better than their models.
+- The best motion capture available, above all for zombies: walks, **lunges**, grabs, deaths.
+- Sound with depth. A far zombie sounds far. Not every zombie makes noise; some only when dying, some only walking.
+- Soldiers have human pain and death voices, never zombie sounds.
+- Believable deaths: no bodies bent to unreal angles. Close attacks must look good.
+- Rubble in believable heaps, not pebbles spread evenly. Good road.
+- No frame drops on the Omen.
+- Recoil you feel, a flash that never blocks the sight, reload that works, human walk and run speeds.
+- Bombers, an AC-130, tanks, a UAV. Friendly fire.
+- Not like Project Zomboid. Fictional guns.
+- Large files on D:. Save usage: few agents, short chats.
 
 ## Rules for every baton
-- One baton per chat, then update `STATUS.md`, commit, push to `claude/optimistic-pasteur-76nybu`, hand on.
-- Ask Nathan before installing anything, accepting terms, spending money or making accounts.
-- Prove each step: a screenshot or short clip from the running game and `stat unit` / `stat fps` numbers.
-- Few agents, short chats. Say what was not checked.
-- Log every outside asset in `ASSETS.md` before use. Sources already checked are listed in `POLISH.md`. Sonniss:
-  downloading accepts its licence (which also bans AI training), so ask Nathan first.
-- The complaints in `POLISH.md` ("What Nathan said") are requirements here too: sound with depth and not from
-  every zombie, soldiers with human voices, believable deaths and close attacks, good rubble, no frame drops.
+- One baton per chat. Finish, prove, update `STATUS.md`, commit, push to `claude/optimistic-pasteur-76nybu`, tag.
+- Prove it with a clip or screenshot from the running game plus `stat unit` numbers. Say what was not checked.
+- **One simulation.** Both views read and change the same world, from the first gray box on.
+- Speed budget holds from R2 on: 60 fps at the resolution Nathan plays at. A baton that breaks it is not done.
+- Ask Nathan before installing, accepting terms, spending money or making accounts.
+- Log every outside asset in `ASSETS.md` with its licence before use. Keep downloaded packs out of git.
+- After two failed fixes, stop and start again with a better brief.
 
-## Baton U0: the machine and the project
-- [x] Report the Unreal version, free disk space, and whether Visual Studio with the C++ game workload and Git
-  LFS are there. Ask before installing any.
-- [x] Create the project in `unreal/` (name it DangerClose), with a `.gitignore` for Unreal and Git LFS for
-  `.uasset` and `.umap`. GitHub's free LFS allowance is limited: keep downloaded packs out of the repo and ask
-  before anything that would cost money.
-- [x] Find how to drive the editor from a chat: Python editor scripting, command-line builds, and any official
-  MCP server for this version (check the docs; do not assume).
-- Check: the empty project opens, builds and saves a screenshot without Nathan clicking through it.
+## Where the art and motion come from
+Licences and current availability are confirmed in R1, before anything is used.
 
-## Baton U1: the test slice (the go/no-go)
-- [ ] One city street, a soldier in first and third person with a rifle that fires, and 40 zombies that walk in,
-  attack and die, with real animations (Epic's Game Animation Sample and free Fab packs after Nathan accepts
-  their licences; Quaternius CC0 zombie clips).
-- [ ] Recoil, reload, muzzle flash that does not fill the sight, spatial sound with attenuation.
-- Check: 60 fps at his screen's resolution with 40 zombies; a clip.
-- **Nathan decides:** clearly better than the browser game? If not, return to `POLISH.md`.
+| Need | First choice | Notes |
+|---|---|---|
+| Soldier and civilian faces and bodies | MetaHuman (built into Unreal) | Free under $1M revenue; creating them needs internet. https://www.metahuman.com/license |
+| Zombies | MetaHuman bases with decay, wounds and torn clothes | Check the licence allows it. Crowd versions need their own budget. |
+| Soldier motion | Epic's Game Animation Sample | Free; Nathan accepts the terms. |
+| Zombie motion | Free Fab zombie packs, Quaternius CC0, CMU mocap | Audition side by side in R1. |
+| Better zombie motion | A paid mocap pack, e.g. https://www.fab.com/bundles/c73acccc-507f-4768-8622-c6d9f053e7ba | **Nathan decides:** it breaks "free art only". |
+| Lunges nobody sells well | Nathan or a friend acts them on camera; Unreal's markerless capture | Check the plugin's terms and quality first. |
+| Rubble, road, buildings | Free Fab scans, Poly Haven, ambientCG | |
+| Sound | Sources listed in `POLISH.md`; Sonniss only with Nathan's OK | Its licence bans AI training. |
 
-## After U1
-U1's **Nathan decides** comes first. Then one baton per chat, in this order. Each starts by writing its own short
-checklist, and ends with Nathan playing it. The later ones get more detail when we reach them; design detail is
-in `PLAN.md` sections 1, 3, 5 and 7.
+## The batons
 
-## Baton U2: zombies that look right
-- [ ] Several slow, dragging walks with limps and twitches, no two in step; some runners.
-- [ ] Attacks up close: stop at arm's length, grab, claw and bite with hands reaching you, damage on the hit.
+### U0: machine and project. Done (tag `unreal-u0`, notes in `unreal/SETUP.md`).
+
+### R1: casting (the look gate)
+- [ ] One soldier, one zombie, one rifle, side by side under day and night light.
+- [ ] Audition zombie motion: at least 3 walks, 2 lunges, 3 deaths, from every source we may use.
+- [ ] A page for Nathan: pictures, clips, licences, and what money would buy.
+- Check: soldier face at 1.5 m and zombie at 2 m. **Nathan decides** the look, the motion and whether to spend.
+
+### R2: the loop in gray boxes (prove it is fun)
+- [ ] The block with two intersections, barriers, the simulation (port the rules and test cases from `sim/`, `tests/`).
+- [ ] Hold, clear, push barriers out, overseer mode, drop into any soldier, leave again.
+- [ ] A few things to buy with points: a soldier, a barrier, one placeholder support call.
+- Check: `PLAN.md` section 7 tests 1 to 6 as automation tests; a 5 minute clip of two pushes.
+  **Nathan decides:** is this the game?
+
+### R3: the gun and the body
+- [ ] First and third person: walk, run, crouch with planted feet.
+- [ ] Rifle: recoil, small varied flash, casings, clear sight, reload with correct hands; R always answers.
+- [ ] Hit marker, health and ammo feedback, mouse speed and volume settings.
+- Check: clip of firing, aiming and reloading in both views. Nathan says it feels right.
+
+### R4: zombies that move and die right
+- [ ] Dragging walks, limps, twitches, no two in step; some runners.
+- [ ] **Lunge** from a short range, grab, claw, bite: hands reach you, damage on contact, a shove to break free.
 - [ ] Hit reactions by where the round lands; shot legs make crawlers.
-- [ ] Deaths: a recorded death that hands over to physics with joint limits. No necks or knees at impossible
-  angles. Soldiers drop their rifles. Bodies do not pass through each other or walls.
-- [ ] At least 8 bodies of different age, build and sex; mixed town clothing.
-- Check: clips of a walk, an attack at 0.5 m, and 10 deaths.
+- [ ] Recorded death handing over to physics with joint limits. Soldiers drop rifles. No passing through bodies.
+- Check: clips of a walk, a lunge at 0.5 m, and 10 deaths.
 
-## Baton U3: sound
-- [ ] Depth: attenuation, air muffling, street echo, walls blocking, and direction in headphones.
-- [ ] Each zombie gets a voice: about a quarter groan while walking, a quarter cry out only on dying, a few do
-  both, the rest are silent. At most 3 voices at once, nearest first.
-- [ ] Soldiers have human pain and death voices, never zombie sounds.
-- [ ] Recorded gunfire, reload, bullet hits (flesh, brick, metal), bites, body falls, footsteps, quiet wind.
-- Check: a recording while walking away from a groan; Nathan listens with headphones.
+### R5: sound
+- [ ] Distance falloff, air muffling, street echo, walls blocking, direction in headphones.
+- [ ] About a quarter groan walking, a quarter cry only dying, a few both, the rest silent. At most 3 voices.
+- [ ] Human voices for soldiers. Gunfire, reload, hits on flesh, brick and metal, bites, falls, steps, quiet wind.
+- Check: recording while walking away from a groan. Nathan listens with headphones.
 
-## Baton U4: the gun and the body
-- [ ] Walk, run and crouch at human speeds with feet planted.
-- [ ] A fictional rifle: recoil you can feel, a small flash that never fills the sight, casings, a clear sight,
-  and a reload where the hands and magazine look right. R always answers (says "Magazine full").
-- [ ] First and third person; hit marker; health and ammo feedback; mouse speed and volume settings.
-- Check: a clip of firing, aiming and reloading in both views; Nathan says it feels right.
+### R6: the block, finished
+- [ ] Both intersections with real buildings, shop fronts, window depth, road wear, rubble heaps, day and night.
+- [ ] Real barriers that visibly move when you push out. Zombies visible at 30 m at night.
+- Check: mockups 1 and 5 recreated from fixed cameras, frame rate held. **Nathan decides.**
 
-## Baton U5: the street
-- [ ] Rubble in heaps where something broke, not pebbles spread evenly. Cracked, patched, stained road and kerbs.
-- [ ] Buildings with window depth, shop fronts, weathering and no obvious repeats.
-- [ ] Day and night. At night zombies are still visible at 30 m.
-- Check: before and after pictures from fixed cameras, day and night; frame rate not lower.
+### R7: squad and horde
+- [ ] Soldiers take cover, reload, cover friends, retreat, call on the radio; named soldiers stay dead.
+- [ ] Move, attack, hold, fall back from above; pause and slow.
+- [ ] Hundreds of zombies drawn by noise, piling at barriers (check Unreal's Mass and MetaHuman Crowds docs).
+- Check: 300 zombies and 24 soldiers at 60 fps at 1080p; a squad holds 3 minutes, and loses if badly placed.
 
-## Baton U6: command from above (the point of the game)
-- [ ] Overseer view of the same world: squads, move, attack, hold, fall back; pause and slow.
-- [ ] Take over any soldier and leave again; Tab to the next; radio calls from a squad in trouble.
-- [ ] Soldier AI that takes cover, reloads, covers friends, retreats; named soldiers who stay dead.
-- [ ] The tests in `PLAN.md` section 7, as Unreal automation tests, with `tests/` as the reference.
-- Check: those tests pass; a squad holds the crossroads alone for 3 minutes, and loses if badly placed.
+### R8: UAV and tank
+- [ ] UAV: shows incoming hordes, their size and direction, before they arrive. Costs points, can run out.
+- [ ] One fictional tank, AI or player; crushes cars, breaks walls, draws the dead.
+- Check: spot a horde by UAV, move the tank, hit it from the side; pressure on the first squad drops.
 
-## Baton U7: the horde
-- [ ] Hundreds of zombies with crowd movement, noise drawing them, piling at barriers, detail levels
-  (look at Unreal's Mass and animation budgeting; check the docs for 5.9).
-- Check: on the Omen at 1080p, 300 active zombies and 24 soldiers at 60 fps; 600 at 45 or better.
+### R9: strikes
+- [ ] Mortars, bombing run, supply drop, medevac, then the AC-130 thermal view. Friendly fire on.
+- Check: mockups 2 and 3 as real moments, seen correctly from both views.
 
-## Baton U8: the crossroads, finished
-Nothing placeholder anywhere; mockups 1 and 5 for real. **Nathan decides.**
-## Baton U9: the tank and the flank
-One fictional tank, AI or player; breaks walls, crushes cars. The flanking story in `PLAN.md` section 1 plays.
-## Baton U10: air support
-Mortars, bombing run, supply drop, medevac, then the AC-130 thermal view. Friendly fire on. Mockups 2 and 3.
-## Baton U11: lasting damage and the morning after
-Breakable buildings, fires, craters, civilians, save and load, results built from the real battle (mockup 4).
-## Baton U12: a short campaign
-Three districts, earning support, difficulty, teaching switching in the first two minutes.
-## Baton U13: ship it
-Sound and music pass, menus, rebinding, controller, accessibility, notices, Steam page (check Steam's current
+### R10: taking the district
+- [ ] Each push opens a new block with new threats; what you saved funds the next.
+- [ ] Breakable buildings, fires, craters, civilians, save and load, the morning-after screen (mockup 4).
+- Check: save, quit, reload: same barriers, holes, bodies and survivors.
+
+### R11: a short campaign
+Three districts, difficulty, teaching the switch in the first two minutes. An hour of play without help.
+
+### R12: ship it
+Music and sound pass, menus, rebinding, controller, accessibility, notices, Steam page (check Steam's current
 rules). **Nothing is published until Nathan says "publish".**
 
-## How each chat works
-From https://code.claude.com/docs/en/best-practices: one task per fresh chat; a check that passes or fails;
-evidence, not claims; after two failed fixes, start again with a better brief.
-What helps from Nathan: one problem per line, what he was doing, a clip or screenshot, and an example of "right".
+## How to report a problem
+One per line, what you were doing, a clip or screenshot, and an example of what "right" looks like.
