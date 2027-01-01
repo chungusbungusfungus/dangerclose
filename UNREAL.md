@@ -18,12 +18,12 @@ All building happens on Nathan's Omen (Windows, NVIDIA RTX, Unreal already insta
   every zombie, soldiers with human voices, believable deaths and close attacks, good rubble, no frame drops.
 
 ## Baton U0: the machine and the project
-- [ ] Report the Unreal version, free disk space, and whether Visual Studio with the C++ game workload and Git
+- [x] Report the Unreal version, free disk space, and whether Visual Studio with the C++ game workload and Git
   LFS are there. Ask before installing any.
-- [ ] Create the project in `unreal/` (name it DangerClose), with a `.gitignore` for Unreal and Git LFS for
+- [x] Create the project in `unreal/` (name it DangerClose), with a `.gitignore` for Unreal and Git LFS for
   `.uasset` and `.umap`. GitHub's free LFS allowance is limited: keep downloaded packs out of the repo and ask
   before anything that would cost money.
-- [ ] Find how to drive the editor from a chat: Python editor scripting, command-line builds, and any official
+- [x] Find how to drive the editor from a chat: Python editor scripting, command-line builds, and any official
   MCP server for this version (check the docs; do not assume).
 - Check: the empty project opens, builds and saves a screenshot without Nathan clicking through it.
 

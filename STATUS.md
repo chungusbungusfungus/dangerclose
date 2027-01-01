@@ -2,8 +2,8 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** `UNREAL.md` Baton U0, **blocked**: Unreal Engine and Visual Studio were not found on the Omen (2026-12-31). See `unreal/SETUP.md`. The browser game below is kept as reference.
-**Last finished:** 0, set up
+**Current baton:** `UNREAL.md` Baton U1, in a new chat on the Omen. U0 is done (`unreal/SETUP.md`). The browser game below is kept as reference.
+**Last finished:** U0, Unreal machine and project (tag `unreal-u0`)
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
 
@@ -42,7 +42,7 @@ Follow `UNREAL.md`. Nathan chose Unreal on 2026-12-31. `POLISH.md` is on hold.
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- OK to install Unreal Engine 5.9 and Visual Studio 2026 (Epic account and both licences are his to accept).
+- U1: accept the Fab licences for the Game Animation Sample and any free packs.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

@@ -1,27 +1,21 @@
-# Unreal setup notes (Baton U0)
+# Unreal setup (Baton U0, finished 2026-12-31)
 
-## The machine, checked 2026-12-31
-- OMEN laptop 17-ck1xxx, i7-12700H, 32 GB RAM, RTX 3070 Ti Laptop.
-- Free space: D: 278 GB, C: 262 GB.
-- Git LFS 3.8.1 is installed.
-- Unreal Engine: **not found** (no Epic install records, registry entry or engine folder).
-- Visual Studio and Windows SDK: **not found**.
+## The machine
+- OMEN laptop 17-ck1xxx, i7-12700H, 32 GB RAM, RTX 3070 Ti Laptop. Git LFS 3.8.1.
+- Unreal Engine 5.9.0 in `D:\Unreal\UE_5.9`. Epic installed it under `C:\Users\natha\Epic Games\UE_5.9`; it was
+  moved and a junction left there. An engine update may need the junction checked.
+- Visual Studio Community 2026 in `D:\VisualStudio\2026`, MSVC 14.50, Windows SDK 10.0.26100 (on C:).
+- Derived data cache: user variable `UE-LocalDataCachePath` = `D:\Unreal\DDC`. Programs that were already open when it
+  was set (Epic Games Launcher) need a restart to see it.
 
-## Needed, each only after Nathan says yes
-- Unreal Engine 5.9 through the Epic Games Launcher (Epic account and licence).
-- Visual Studio 2026 with C++ game development tools and a Windows SDK (licence). Check the exact workload and SDK
-  on Epic's "Setting Up Visual Studio" page before installing.
-
-## Driving the editor from a chat (from the docs, none of it tried here)
-- Unreal MCP (Experimental): enable the Unreal MCP and All Toolsets plugins. Server at
-  `http://127.0.0.1:8000/mcp`, this machine only, no authentication. `ModelContextProtocol.GenerateClientConfig
-  ClaudeCode` writes `.mcp.json`. No named screenshot tool is documented.
+## Driving the editor from a chat
+- Build: `powershell -ExecutionPolicy Bypass -File unreal/Tools/build.ps1` (tried).
+- Script and screenshot: `powershell -ExecutionPolicy Bypass -File unreal/Tools/screenshot.ps1` (tried; writes
+  `unreal/Saved/Proof/start.png`, copy of the first one in `unreal/Proof/U0.png`). It passes `-ExecCmds="py ..."` so
+  the editor stays open until the script quits it.
+- Unreal MCP (Experimental): the editor started its server by itself on `http://127.0.0.1:8000/mcp`. It has no
+  authentication. Not connected to a chat yet; the All Toolsets plugin is not enabled.
   https://dev.epicgames.com/documentation/unreal-engine/unreal-mcp-in-unreal-editor
-- Python: `-ExecutePythonScript=<file>` runs a script in the full editor; `-run=pythonscript -script=<file>` runs
-  headless and does not load a level by itself. `take_high_res_screenshot` needs the editor to tick before the file
-  appears.
-  https://dev.epicgames.com/documentation/unreal-engine/scripting-the-unreal-editor-using-python
-- Command-line builds: not looked up yet.
 
-## Left in U0
-Create `unreal/DangerClose.uproject`, then prove it opens, builds and saves a screenshot without clicks.
+## Not checked
+- `stat unit` / `stat fps` numbers, play in editor, packaging a standalone game.
