@@ -59,8 +59,14 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 
 ## Waiting on Nathan
 - R1: decide the look, the motion and spending from `unreal/Proof/R1/review.html`.
-- R1: free MetaHumans have no military kit or zombie damage. Keep the current free models for the gate, try to
-  dress the MetaHumans with free parts, or change the "free art only" decision.
+- R1: Nathan says keep everything free (2027-01-01), if ours are the best free ones. Not shown yet: two free
+  Fab items are untried and need his OK to download and accept.
+  - Tactical Soldier Outfit for MetaHuman, RMDavid, 556 MB, Standard licence, 4.8 from 9 ratings:
+    https://www.fab.com/listings/8547291f-699f-45b3-87ca-3fdf2db85bb7
+  - "FREE - Death Walker | Metahuman" (zombie head and clothes), WhiteBoxx, 1.25 GB, free licence tier
+    (paid tiers up to $99.99; check the free tier's revenue limit), 5.0 from 2 ratings:
+    https://www.fab.com/listings/ca4c224e-3143-4d00-9624-cb1b087308f2
+  Judged from listing pictures only. Some free zombie listings need an Epic sign-in to view and were not seen.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.
