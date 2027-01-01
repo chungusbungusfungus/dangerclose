@@ -21,10 +21,13 @@ sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie
 J (or backquote) for the frame rate, radio calls moved to T.
 
 ## R1 so far
-- Casting stage: `unreal/Tools/casting.ps1` (pictures in `unreal/Proof/R1/`). It is a baseline with the old
-  free models in their rest pose, not the new look.
-- Not done: pack downloads, motion auditions, clips, review page, `stat unit`.
-- Keep all new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
+- Downloaded: Game Animation Sample (`D:\Unreal\Projects\GameAnimationSample`), three zombie packs in
+  `unreal/Content/` (not in git). Terms accepted by Nathan 2026-12-31.
+- 25 zombie motions auditioned: `unreal/Tools/audition.ps1`, then `node unreal/Tools/review-page.mjs`.
+- Casting stage: `unreal/Tools/casting.ps1`, old free models in rest pose. A baseline, not the new look.
+- Not done: MetaHuman soldier and zombie, Game Animation Sample on the soldier, CMU and Quaternius motion,
+  `stat unit`. Only 2 clips are labelled deaths (3 wanted) and none is labelled a lunge.
+- Keep new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
   once: commit or copy what is kept before deleting.
 
 ## Next
@@ -49,9 +52,9 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- R1: sign in to Epic Games Launcher on the Omen. Nathan accepted the terms on 2026-12-31 for the Game Animation
-  Sample, the free zombie packs (QuokkaVoid Standard, Gem Games Vol. 1, Cosindra Sampler, Darkania Death) and
-  MetaHuman. Nothing is added or downloaded yet.
+- R1: decide the look, the motion and spending from `unreal/Proof/R1/review.html`.
+- R1: may we use the Darkania death pack? It is CC BY 4.0 (credit required), not Fab Standard. In the library,
+  not downloaded.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

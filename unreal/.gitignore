@@ -24,3 +24,8 @@ Content/Marketplace/
 
 # R1 casting imports (about 130 MB); rebuilt by Tools/casting.ps1. Commit once the look is decided.
 Content/Casting/
+
+# Free Fab packs used for the R1 auditions (see ASSETS.md)
+Content/FreeZombieVol1/
+Content/InfectedNPCSampler/
+Content/ZombieAnimationPack/
