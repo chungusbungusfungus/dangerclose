@@ -55,3 +55,4 @@ Add a row before using anything that was not made in this project.
 | `public/assets/audio/growl*.mp3` | Zombies Sound Pack (made for Summoning Wars) | https://opengameart.org/content/zombies-sound-pack | CC0 1.0 (marked on the page) | No | Re-encoded, levelled | 2026-12-31 |
 | `public/assets/audio/reload.mp3` | Gun reload sounds (assault rifle reload) | https://opengameart.org/content/gun-reload-sounds | CC0 1.0 (marked on the page) | No | Re-encoded, levelled | 2026-12-31 |
 | `public/assets/audio/clip.mp3` | Gun Reload Sound Effects (clipload1) | https://opengameart.org/content/gun-reload-sound-effects | CC0 1.0 (marked on the page) | No | Re-encoded, levelled | 2026-12-31 |
+| `unreal/Content/Casting/` (local, not in git) | Unreal imports of our `soldier.glb`, `zombie.glb` and `vk7.glb` above, for the R1 casting stage | Same sources as those rows | Same as those rows | No | Imported by `unreal/Tools/casting.py` | 2026-12-31 |

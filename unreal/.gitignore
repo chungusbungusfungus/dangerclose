@@ -21,3 +21,6 @@ Plugins/*/Intermediate/
 # Downloaded packs stay out of the repo (LFS allowance is limited)
 Content/Fab/
 Content/Marketplace/
+
+# R1 casting imports (about 130 MB); rebuilt by Tools/casting.ps1. Commit once the look is decided.
+Content/Casting/

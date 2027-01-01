@@ -2,7 +2,7 @@
 
 Rewrite this file at the end of every work session. Keep it under one page.
 
-**Current baton:** `UNREAL.md` Baton R1 (casting), in a new chat on the Omen. The browser game below is reference only.
+**Current baton:** `UNREAL.md` Baton R1 (casting), **started, not finished**, on the Omen. The browser game below is reference only.
 **Last finished:** U0, Unreal machine and project (tag `unreal-u0`)
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
@@ -19,6 +19,13 @@ screen, a fallback when WebAssembly is blocked (the likely endless "Loading"), t
 textures alone were about 2.1 GB unpacked), slower walk and run, recoil, smaller flash and none through the
 sight, recorded CC0 gunfire, groans and reload (`tools/sounds.py`), a CC0 zombie walk (`tools/zombie.ts`),
 J (or backquote) for the frame rate, radio calls moved to T.
+
+## R1 so far
+- Casting stage: `unreal/Tools/casting.ps1` (pictures in `unreal/Proof/R1/`). It is a baseline with the old
+  free models in their rest pose, not the new look.
+- Not done: pack downloads, motion auditions, clips, review page, `stat unit`.
+- Keep all new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
+  once: commit or copy what is kept before deleting.
 
 ## Next
 Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLAN.md` batons and `POLISH.md` are replaced.
@@ -42,7 +49,9 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 - Third-party notices (three.js MIT, DejaVu fonts) needed before release.
 
 ## Waiting on Nathan
-- R1: accept the licences (Game Animation Sample, Fab packs, MetaHuman).
+- R1: sign in to Epic Games Launcher on the Omen. Nathan accepted the terms on 2026-12-31 for the Game Animation
+  Sample, the free zombie packs (QuokkaVoid Standard, Gem Games Vol. 1, Cosindra Sampler, Darkania Death) and
+  MetaHuman. Nothing is added or downloaded yet.
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.
