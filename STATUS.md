@@ -31,6 +31,18 @@ J (or backquote) for the frame rate, radio calls moved to T.
 - Keep new work under `unreal/` so the browser game can be deleted later. `casting.py` reads `public/assets/`
   once: commit or copy what is kept before deleting.
 
+## Paused 2027-01-01 (Nathan needed the laptop). Pick up here
+- Nathan chose **look D, night firelight**, and asked for it as a street scene with buildings and props.
+- Street: `powershell -File unreal/Tools/street.ps1` (takes several minutes) saves three pictures to
+  `unreal/Saved/Street/`. The first run worked, but no pose applied to anyone (bone names), so people stood
+  arms-out and rifles floated; fires glared and tyres stood on edge. **All fixed in the scripts, not yet
+  rendered**: the second run was stopped partway. Next: run it, check the pictures, send them to Nathan.
+- Engine: `C:\Users\natha\Epic Games\UE_5.9` is now a **real copy** (31 GB), no longer a junction. The original
+  `D:\Unreal\UE_5.9` is untouched and the scripts use it. Next: install core data into the C: copy (Epic
+  launcher, screen must be unlocked), `robocopy /MIR` C: to D:, delete the C: folder, recreate the junction
+  (or just delete the C: copy and relink if MetaHuman is dropped). Then `metahuman.ps1`.
+- `unreal/Tools/looks.py` renders the five mood options on the casting stage.
+
 ## Next
 Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLAN.md` batons and `POLISH.md` are replaced.
 
