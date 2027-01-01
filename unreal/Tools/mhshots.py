@@ -17,7 +17,7 @@ actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 os.makedirs(OUT, exist_ok=True)
 levels.load_level("/Game/Casting/Casting")
-for name, y in (("MH_Soldier", -200), ("MH_Zombie", 200)):
+for name, y in (("MH_Soldier", -200), ("Walker", 200)):
     cls = unreal.EditorAssetLibrary.load_blueprint_class("/Game/MetaHumans/%s/BP_%s" % (name, name))
     # modelled facing +Y, like the others; turn to face the cameras on +X
     actors.spawn_actor_from_class(cls, unreal.Vector(0, y, 0), unreal.Rotator(roll=0, pitch=0, yaw=-90))
