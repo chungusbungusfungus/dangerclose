@@ -15,6 +15,9 @@ namespace DCArms
 	/** Both hands onto the rifle whose world transform is Gun. Done is how far through a reload, below nought if not. */
 	void Hold(UPoseableMeshComponent* Man, const FTransform& Gun, const FQuat& Aim, float Done);
 
+	/** Where the magazine is from its place in the gun (gun space) while the left hand has it. Call after Hold. */
+	FVector MagazineShift(UPoseableMeshComponent* Man, const FTransform& Gun, float Done);
+
 	/** How far the magazine is out of the gun during a reload, 0 to 1. */
 	float MagazineOut(float Done);
 }

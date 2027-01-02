@@ -48,6 +48,12 @@ float DCArms::MagazineOut(float Done)
 	return Done < 0 ? 0.f : FMath::SmoothStep(0.16f, 0.34f, Done) - FMath::SmoothStep(0.42f, 0.62f, Done);
 }
 
+FVector DCArms::MagazineShift(UPoseableMeshComponent* Man, const FTransform& Gun, float Done)
+{
+	if (Done < 0.18f || Done > 0.64f) return FVector::ZeroVector;
+	return Gun.InverseTransformPosition(At(Man, Bone(TEXT("Left"), TEXT("Hand")))) - FVector(3, -6, -15);
+}
+
 void DCArms::Hold(UPoseableMeshComponent* Man, const FTransform& Gun, const FQuat& Aim, float Done)
 {
 	auto Point = [&Gun](float X, float Y, float Z) { return Gun.TransformPosition(FVector(X, Y, Z)); };
@@ -73,4 +79,8 @@ void DCArms::Hold(UPoseableMeshComponent* Man, const FTransform& Gun, const FQua
 	}
 	Reach(Man, TEXT("Left"), Wrist, Fingers, Across,
 		At(Man, Bone(TEXT("Left"), TEXT("Arm"))) + Aim.RotateVector(FVector(0, -25, -40)));
+
+	// chin up off his chest, so he looks along the sights and not at his boots (less while he watches a reload)
+	const float Down = Done < 0 ? 0.f : FMath::SmoothStep(0.f, 0.14f, Done) - FMath::SmoothStep(0.84f, 1.f, Done);
+	Turn(Man, Bone(TEXT(""), TEXT("Neck")), FQuat(Aim.GetRightVector(), FMath::DegreesToRadians(-20.f + 12.f * Down)));
 }

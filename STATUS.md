@@ -94,3 +94,8 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 
 ## Art rebuilds
 See `tools/art/README.md` (needs a Python venv with `bpy` and downloaded CC0 packs, which do not survive a new chat). Only needed to change models; the built files are committed.
+
+## Picky polish pass (2027-01-02)
+- Done: two-handed rifle hold for soldiers and first person (`Arms.cpp`), real first-person arms, ragdoll dead with blood (`Ragdoll.cpp`), better flames.
+- Checked: key test 10/10, three computer-played games won, no crashes; close pictures with `Tools/pose-test.sh` and `gun-test.sh`.
+- Still weak: listed in `POLISH.md`. Nobody has played it by hand since this pass.

@@ -70,6 +70,7 @@ void ADCBody::Dress(bool bSoldier, int32 Id)
 {
 	bIsSoldier = bSoldier;
 	Number = Id;
+	if (!bSoldier) SetActorScale3D(FVector(0.93f + (Id * 37 % 15) / 100.f));   // one model, so at least not one height
 	auto Wear = [this](USkeletalMesh* Mesh, USceneComponent* To)
 	{
 		USkeletalMeshComponent* Part = NewObject<USkeletalMeshComponent>(this);
@@ -285,7 +286,7 @@ void ADCBody::ShowSoldier(const DC::FSoldier& S)
 	DCArms::Hold(Posed, Gun, Aim, Done);
 	if (Magazine)
 	{
-		Magazine->SetRelativeLocation(MagazineHome + FVector(0, 0, -20 * DCArms::MagazineOut(Done)));
+		Magazine->SetRelativeLocation(MagazineHome + DCArms::MagazineShift(Posed, Gun, Done));
 		Magazine->SetVisibility(!(Done > 0.33f && Done < 0.43f));
 	}
 }
@@ -647,11 +648,11 @@ AActor* ADCGameMode::Soft(const FVector& At, const FVector& Size, const FLinearC
 // a fire: licking flames, a tall column of smoke and a flickering light
 void ADCGameMode::Burn(const FVector& At, float Size)
 {
-	for (int32 I = 0; I < 9; ++I)
+	for (int32 I = 0; I < 14; ++I)
 	{
 		const FVector Off(FMath::FRandRange(-55.f, 55.f) * Size, FMath::FRandRange(-55.f, 55.f) * Size, FMath::FRandRange(25.f, 90.f) * Size);
-		const float Big = (I < 3 ? 95.f : 58.f) * Size;
-		AActor* A = Soft(At + Off, FVector(Big), I % 3 ? FLinearColor(1.f, 0.24f, 0.015f) : FLinearColor(1.f, 0.6f, 0.12f), I % 3 ? 2.6f : 5.f, 0.9f);
+		const float Big = (I < 3 ? 100.f : 55.f) * Size;
+		AActor* A = Soft(At + Off, FVector(Big), I % 3 ? FLinearColor(1.f, 0.24f, 0.015f) : FLinearColor(1.f, 0.6f, 0.12f), I % 3 ? 2.2f : 3.2f, 0.95f);
 		Licks.Add({ A, At + Off, Big, I * 1.7f + Size, false });
 	}
 	for (int32 I = 0; I < 12; ++I)
@@ -750,10 +751,10 @@ void ADCGameMode::RunEffects(float Delta)
 		const FVector Mark = Cm(Sim->Strike.Where, 60);
 		Flare->SetWorldLocation(Mark + FVector(0, 0, 120));
 		if (FMath::FRand() < Delta * 12)
-			Puffs.Add({ Soft(Mark, FVector(60), FLinearColor(1.f, 0.015f, 0.008f), 2.5f, 0.8f), FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 260), 0, 1.6f, 0.5f, 2.2f, 0 });
+			Puffs.Add({ Soft(Mark, FVector(60), FLinearColor(0.7f, 0.015f, 0.008f), 1.1f, 0.55f), FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 260), 0, 1.4f, 0.35f, 1.3f, 0 });
 	}
-	// where the bombs will land
-	if (Sim->Strike.Left > 0)
+	// where the bombs will land, for the commander only
+	if (Sim->Strike.Left > 0 && Cast<ADCPawn>(UGameplayStatics::GetPlayerPawn(this, 0)) && Cast<ADCPawn>(UGameplayStatics::GetPlayerPawn(this, 0))->bOverseer)
 		for (int32 I = 0; I < Sim->Strike.Left; ++I)
 		{
 			const FVector2D Way(FMath::Cos(FMath::DegreesToRadians(Sim->Strike.Yaw)), FMath::Sin(FMath::DegreesToRadians(Sim->Strike.Yaw)));
@@ -1154,6 +1155,20 @@ void ADCGameMode::PlayOwn(const TCHAR* Name, float Volume)
 
 void ADCGameMode::Draw()
 {
+	if (FParse::Param(FCommandLine::Get(), TEXT("dchorde")))
+	{
+		static double Last = FPlatformTime::Seconds(), Worst = 0;
+		static int32 Frames = 0;
+		static double Since = Last;
+		const double Now = FPlatformTime::Seconds();
+		Worst = FMath::Max(Worst, Now - Last);
+		Last = Now;
+		if (++Frames, Now - Since >= 2)
+		{
+			UE_LOG(LogTemp, Display, TEXT("DCFRAME %.1f ms average, %.0f worst, %d bodies"), 1000 * (Now - Since) / Frames, 1000 * Worst, Bodies.Num());
+			Since = Now; Frames = 0; Worst = 0;
+		}
+	}
 	if (Sim->bBoxesChanged) BuildBlocks();
 	TSet<int32> Seen;
 	auto Body = [this, &Seen](int32 Id, bool bSoldier)
@@ -1283,7 +1298,7 @@ void ADCGameMode::Tick(float DeltaSeconds)
 		else
 		{
 			const float Lick = 0.8f + 0.25f * FMath::Sin(Now * 7 + L.Phase * 3) + 0.15f * FMath::Sin(Now * 17 + L.Phase);
-			L.Actor->SetActorScale3D(FVector(L.Size, L.Size, L.Size * 1.7f * Lick) / 100);
+			L.Actor->SetActorScale3D(FVector(L.Size, L.Size, L.Size * 2.3f * Lick) / 100);
 			L.Actor->SetActorLocation(L.At + FVector(0, 0, 18 * FMath::Sin(Now * 5 + L.Phase)));
 		}
 	}
@@ -1676,7 +1691,7 @@ void ADCPawn::PoseGun(float Delta, bool bAim, float Done)
 	if (!Magazine) return;
 	// out and down with the old one, up from below with the new
 	const float Out = Done < 0 ? 0.f : Step(0.16f, 0.34f) - Step(0.42f, 0.62f);
-	Magazine->SetRelativeLocation(MagazineHome + FVector(0, 0, -34 * Out));
+	Magazine->SetRelativeLocation(MagazineHome + (Arms ? DCArms::MagazineShift(Arms, FTransform(FVector(30, 0, -8)) * Gun->GetComponentTransform(), Done) : FVector(0, 0, -34 * Out)));
 	Magazine->SetVisibility(Gun->IsVisible() && !(Done > 0.33f && Done < 0.43f));
 	if (Bolt) Bolt->SetRelativeLocation(BoltHome - FVector(6 * Rack, 0, 0));
 }

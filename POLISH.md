@@ -16,22 +16,27 @@ look right to someone who plays shooters.
    Only tick an item when the new picture is clearly good.
 
 ## Known worst (Nathan)
-- [ ] Soldiers hold guns wrongly. The rifle is bolted to the right hand with a fixed rotation (`Game.cpp`, `Aiming`),
-      so nothing makes the left hand, stock or shoulder line up. Expect to need a real two-handed hold: a proper rifle
-      animation set and/or two-bone IK for the left hand, stock in the shoulder, muzzle where they are looking.
-- [ ] First-person hold: hands are capsules with no arms. Check grip, forearms, framing, and what the sight hides.
-- [ ] Dead bodies look terrible. Look closely first: pose, limbs through ground, sameness, floating or sliding,
-      material and colour, no blood or impact. Consider physics ragdoll that settles then freezes, several death poses,
-      blood pools. Keep the frame cost measured with a horde.
+- [x] Soldiers hold guns wrongly. The rifle is now placed in the right shoulder and both arms reach to it (`Arms.cpp`).
+- [x] First-person hold: real sleeves and hands instead of tubes; left hand goes to the magazine, pouch and bolt.
+- [x] Dead bodies: whole-body ragdolls (`Ragdoll.cpp`), settle then freeze, blood pools.
 
-## Then everything else
-- [ ] Zombies and soldiers in motion (feet, turning, attacking, crowding/overlap, popping).
-- [ ] Muzzle flash, tracers, hits, explosions, fire, smoke.
-- [ ] Buildings, ground, props, cars, lights, sky, lighting at both views.
-- [ ] HUD, menus, icons, text.
+## Found and fixed
+- [x] Head and (on soldiers) arms sank into the road: the imported physics shapes lacked them.
+- [x] Soldiers aimed with chin on chest.
+- [x] Magazine floated apart from the hand during a reload.
+- [x] Fire and blasts were smooth yellow balls; now ragged flames.
+- [x] Thin red bomb-target circles showed at eye level; now only from above.
+- [x] Every zombie was the same height.
 
-## Found defects
-(add here)
+## Still weak (seen, not fixed)
+- Fire and explosions are still grainy spheres up close, most of all the big blast from above. Needs real particle effects.
+- One zombie model: crowds look like copies, and walk in step-like columns.
+- The wrecked truck is flat and blocky next to the buildings.
+- Dead tend to curl on their sides; bodies can overlap each other; none are thrown by explosions.
+- Soldiers have one crouched firing pose: no relaxed or running pose.
+- Occasional stutters (0.4 to 0.8 s) in the horde test; average 14 to 16 ms. Cause not found.
+- The red flare column looks like a red cloud more than a smoke flare.
+- Not checked in this pass: menus and icons.
 
 ## Rules
 - CLAUDE.md rules hold. One simulation. Realistic but fictional guns. Log outside assets in `ASSETS.md`.

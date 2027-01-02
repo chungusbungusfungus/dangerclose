@@ -54,13 +54,17 @@ world = node(puff, unreal.MaterialExpressionWorldPosition)
 clock = node(puff, unreal.MaterialExpressionTime)
 normal = node(puff, unreal.MaterialExpressionPixelNormalWS)
 view = node(puff, unreal.MaterialExpressionCameraVectorWS)
-churn = custom(puff, "return P * 0.01 + float3(0, 0, -T * 0.8);", [("P", world), ("T", clock)], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+# the churn is sized to the puff, so a big blast is not fine sand and a small lick is not a smooth ball
+centre = node(puff, unreal.MaterialExpressionObjectPositionWS)
+radius = node(puff, unreal.MaterialExpressionObjectRadius)
+churn = custom(puff, "return (P - O) / max(R, 1) * float3(1.9, 1.9, 1.3) + O * 0.013 + float3(0, 0, -T * 1.8);",
+               [("P", world), ("O", centre), ("R", radius), ("T", clock)], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
 noise = node(puff, unreal.MaterialExpressionNoise, noise_function=unreal.NoiseFunction.NOISEFUNCTION_GRADIENT_TEX,
              scale=1.0, levels=2, output_min=0.0, output_max=1.0, turbulence=False, quality=1)
 mel.connect_material_expressions(churn, "", noise, "Position")
-thick = custom(puff, "float f = saturate(abs(dot(normalize(N), V))); return saturate(pow(f, 2.0) * saturate(Q * 3.4 - 1.25) * 1.5) * A;",
+thick = custom(puff, "float f = saturate(abs(dot(normalize(N), V))); return saturate(pow(f, 1.3) * saturate(Q * 4.4 - 1.85) * 1.5) * A;",
                [("N", normal), ("V", view), ("Q", noise), ("A", alpha)], unreal.CustomMaterialOutputType.CMOT_FLOAT1)
-colour = custom(puff, "return C.rgb * G * (0.55 + 0.9 * Q);", [("C", tint), ("G", glow), ("Q", noise)], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
+colour = custom(puff, "return C.rgb * G * (0.2 + 3.2 * Q * Q * Q);", [("C", tint), ("G", glow), ("Q", noise)], unreal.CustomMaterialOutputType.CMOT_FLOAT3)
 mel.connect_material_property(colour, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 mel.connect_material_property(thick, "", unreal.MaterialProperty.MP_OPACITY)
 finish(puff)
