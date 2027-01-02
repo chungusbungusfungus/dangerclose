@@ -59,10 +59,12 @@ Follow `UNREAL.md` (rewritten 2026-12-31: restart in Unreal, same concept). `PLA
 
 ## Waiting on Nathan
 - R1: decide the look, the motion and spending from `unreal/Proof/R1/review.html`.
-- R1: pick the models (keep everything free, Nathan 2027-01-01). Both free Fab items are now in and pictured
-  (`unreal/Tools/dress.py`, `unreal/Proof/R1/mh_*.png`). Dressed MetaHuman soldier: far more detail, but black
-  police-style kit with a rifle on the back (check it is not a copy of a real gun before using it). Death
-  Walker zombie: good rotted head, no clothes, so the current free zombie is better as it stands.
+- R1 models: Nathan left the pick to Claude (2027-01-01). Soldier: the dressed MetaHuman, tinted military green
+  (`unreal/Tools/dress.py`, then `tint.py`). Zombie: keep the current free one (Death Walker has no clothes).
+- Open: the outfit has a sniper rifle modelled on its back (slot 9, `M_Sniper`, in
+  `MH_Soldier_Outfits_2`). Making that material masked, and swapping in a new invisible one, both left it
+  showing, cause unknown. Try next: cut it from the outfit's FBX source in Blender, or hide the section on the
+  component. Until then it is not checked against "fictional guns only".
 
 ## Decisions made since the plan
 - 2026-12-31: Free art only; no paid packs.

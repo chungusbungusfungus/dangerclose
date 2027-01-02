@@ -52,6 +52,7 @@ VIEWS = [
     ("line_up", camera((620, 0, 130), (0, 0, 100))),
     ("soldier_face", camera((110, -200, 168), (0, -200, 162))),
     ("zombie_face", camera((110, 200, 168), (0, 200, 162))),
+    ("soldier_back", camera((-170, -200, 165), (0, -200, 140))),
 ]
 SHOTS = [(night, name, cam) for night in (False, True) for name, cam in VIEWS]
 state = {"index": 0, "since": time.time(), "asked": False}

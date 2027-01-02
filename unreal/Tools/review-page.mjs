@@ -67,7 +67,7 @@ a{color:#9cc3ff}
 <p>These are the <b>old free models in their rest pose</b>. The MetaHuman bases follow.</p>
 <div class="grid stills">${stills.map((s) => `<figure><img src="${s.src}" alt="${s.label}"><figcaption>${s.label}</figcaption></figure>`).join('')}</div>
 <h2>MetaHumans with free Fab parts</h2>
-<p>Soldier: a free tactical outfit and helmet. Zombie: the free "Death Walker", which arrived as a rotted head and body with <b>no clothes</b>. The two on each outer end of the line up are the MetaHumans; the two in the middle are the current free models.</p>
+<p>Soldier: a free tactical outfit and helmet, tinted green (a rifle modelled on its back still shows). Zombie: the free "Death Walker", which arrived as a rotted head and body with <b>no clothes</b>. The two on each outer end of the line up are the MetaHumans; the two in the middle are the current free models.</p>
 <div class="grid stills">${bases.map((s) => `<figure><img src="${s.src}" alt="${s.label}"><figcaption>${s.label}</figcaption></figure>`).join('')}</div>
 <h2>Zombie motion</h2>
 <p>Each plays on the plain mannequin (Darkania's long deaths at 6 frames a second). No pack labels any clip a lunge.</p>
