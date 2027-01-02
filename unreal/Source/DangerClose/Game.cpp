@@ -26,6 +26,11 @@
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
+#include "CanvasItem.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
 
 static FVector Cm(const FVector2D& P, float Z = 0) { return FVector(P.X * 100, P.Y * 100, Z); }
 
@@ -253,20 +258,29 @@ void ADCGameMode::BeginPlay()
 void ADCGameMode::Light()
 {
 	UWorld* W = GetWorld();
-	ADirectionalLight* Moon = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 1000), FRotator(-48, 35, 0));
-	Moon->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-	Moon->GetLightComponent()->SetIntensity(1.4f);
-	Moon->GetLightComponent()->SetLightColor(FLinearColor(0.35f, 0.5f, 1.f));
+	ADirectionalLight* Sun = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 1000), FRotator(-24, 34, 0));
+	Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sun->GetLightComponent()->SetIntensity(3.6f);
+	Sun->GetLightComponent()->SetLightColor(FLinearColor(1.f, 0.46f, 0.18f));
+	if (UMaterialInterface* Dusk = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/M_DCSky.M_DCSky"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		AStaticMeshActor* Dome = W->SpawnActor<AStaticMeshActor>(FVector(3000, 0, 0), FRotator::ZeroRotator);
+		Dome->SetMobility(EComponentMobility::Movable);
+		Dome->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Sphere")));
+		Dome->GetStaticMeshComponent()->SetMaterial(0, Dusk);
+		Dome->GetStaticMeshComponent()->SetCastShadow(false);
+		Dome->SetActorEnableCollision(false);
+		Dome->SetActorScale3D(FVector(1500));
+	}
 	ASkyLight* Sky = W->SpawnActor<ASkyLight>(FVector(0, 0, 900), FRotator::ZeroRotator);
 	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
 	Sky->GetLightComponent()->bRealTimeCapture = true;
-	AActor* Air = W->SpawnActor<AActor>();
-	USkyAtmosphereComponent* Atmosphere = NewObject<USkyAtmosphereComponent>(Air);
-	Air->SetRootComponent(Atmosphere);
-	Atmosphere->RegisterComponent();
+	Sky->GetLightComponent()->SetIntensity(1.6f);
 	AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
-	Fog->GetComponent()->SetFogDensity(0.012f);
-	Fog->GetComponent()->SetFogInscatteringColor(FLinearColor(0.012f, 0.018f, 0.035f));
+	Fog->GetComponent()->SetFogDensity(0.02f);
+	Fog->GetComponent()->SetFogHeightFalloff(0.12f);
+	Fog->GetComponent()->SetStartDistance(1800);
+	Fog->GetComponent()->SetFogInscatteringColor(FLinearColor(0.16f, 0.062f, 0.024f));
 	auto Lamp = [W](FVector At, float Power, FLinearColor Colour, float Radius)
 	{
 		APointLight* L = W->SpawnActor<APointLight>(At, FRotator::ZeroRotator);
@@ -286,7 +300,7 @@ void ADCGameMode::Light()
 	MuzzleGlow = Glow(FVector::ZeroVector, FVector(9, 9, 9), FLinearColor(1.f, 0.65f, 0.2f), 20, TEXT("Sphere"));
 	MuzzleGlow->SetActorHiddenInGame(true);
 	for (int32 X = -2000; X <= 8000; X += 1400)
-		Lamp(FVector(X, (X / 1400) % 2 ? 530 : -530, 505), 110, Street, 2200);
+		Lamp(FVector(X, (X / 1400) % 2 ? 530 : -530, 505), 190, Street, 2200);
 	for (int32 Y : { -2200, 2200 })
 	{
 		Lamp(FVector(0, Y, 520), 130, Street, 2200);
@@ -294,8 +308,8 @@ void ADCGameMode::Light()
 	}
 	Lamp(FVector(250, 0, 420), 45, FLinearColor(1.f, 0.6f, 0.3f), 1400);
 	// a soft fill over each crossing so the dead can be picked out
-	Lamp(FVector(0, 0, 900), 110, FLinearColor(0.45f, 0.55f, 0.85f), 3000);
-	Lamp(FVector(5500, 0, 900), 110, FLinearColor(0.45f, 0.55f, 0.85f), 3000);
+	Lamp(FVector(0, 0, 900), 110, FLinearColor(0.85f, 0.65f, 0.55f), 3000);
+	Lamp(FVector(5500, 0, 900), 110, FLinearColor(0.85f, 0.65f, 0.55f), 3000);
 }
 
 // the buildings, ground and scattered things: these never move
@@ -320,7 +334,7 @@ void ADCGameMode::BuildStreet()
 		}
 		else Paint(A->GetStaticMeshComponent(), FLinearColor(0.035f, 0.037f, 0.042f));
 	};
-	Flat(FVector(3000, 0, 0), FVector2D(12000, 6400), TEXT("asphalt"), 40, 21);
+	Flat(FVector(3500, 0, 0), FVector2D(15000, 9000), TEXT("asphalt"), 40, 21);
 
 	auto Slab = [this, W, &Made](FVector At, FVector Size, float Yaw, FLinearColor Colour, float Rough = 0.9f)
 	{
@@ -410,6 +424,38 @@ void ADCGameMode::BuildStreet()
 		Row(FVector(Face, -3200, 0), FVector(0, 1, 0), 3200 - Edge - Depth, Yaw);
 	}
 
+	Row(FVector(9600, -800, 0), FVector(0, 1, 0), 1600, 90);
+	Row(FVector(-3300, -800, 0), FVector(0, 1, 0), 1600, -90);
+	for (float Mouth : { -800.f, 4700.f })
+	{
+		Row(FVector(Mouth, -3400, 0), FVector(1, 0, 0), 1600, 0);
+		Row(FVector(Mouth, 3400, 0), FVector(1, 0, 0), 1600, 180);
+	}
+
+	// stains, scorch marks, rubble and blown paper, as thick as in the mock-ups
+	FRandomStream Mess(23);
+	for (int32 I = 0; I < 150; ++I)
+	{
+		const bool bAcross = I % 3 == 0;
+		const float Cross = I % 2 ? 5500.f : 0.f;
+		const FVector At = bAcross ? FVector(Cross + Mess.FRandRange(-500, 500), Mess.FRandRange(-2800, 2800), 1.5f + I * 0.003f)
+			: FVector(Mess.FRandRange(-2600, 8400), Mess.FRandRange(-520, 520), 1.5f + I * 0.003f);
+		const float Big = Mess.FRandRange(120, 380);
+		const FLinearColor Dirt = I % 5 == 0 ? FLinearColor(0.035f, 0.004f, 0.002f) : FLinearColor(0.006f, 0.004f, 0.003f);
+		Soft(At, FVector(Big, Big * Mess.FRandRange(0.5f, 1.1f), 3), Dirt, 1, I % 5 == 0 ? 0.9f : 0.6f);
+	}
+	for (int32 I = 0; I < 260; ++I)
+	{
+		const float X = Mess.FRandRange(-2600, 8400), Y = Mess.FRandRange(-740, 740);
+		const float Yaw = Mess.FRandRange(0, 360);
+		if (I % 3 == 0) Slab(FVector(X, Y, 2.5f), FVector(22, 30, 0.6f), Yaw, FLinearColor(0.35f, 0.32f, 0.27f));
+		else
+		{
+			const float S = Mess.FRandRange(5, 19);
+			Slab(FVector(X, Y, S * 0.3f), FVector(S, S * 1.6f, S * 0.7f), Yaw, I % 3 == 1 ? FLinearColor(0.16f, 0.06f, 0.035f) : FLinearColor(0.09f, 0.08f, 0.07f));
+		}
+	}
+
 	// paved sidewalks with a kerb, and the lamp posts that light them
 	for (const auto& S : Segments)
 		for (float Side : { -1.f, 1.f })
@@ -478,14 +524,38 @@ AActor* ADCGameMode::Glow(const FVector& At, const FVector& Size, const FLinearC
 	return A;
 }
 
-// a fire: licking tongues of flame and a flickering light
+AActor* ADCGameMode::Soft(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, float Opacity)
+{
+	AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(At, FRotator::ZeroRotator);
+	A->SetMobility(EComponentMobility::Movable);
+	A->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Sphere")));
+	A->SetActorScale3D(Size / 100);
+	A->SetActorEnableCollision(false);
+	A->GetStaticMeshComponent()->SetCastShadow(false);
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/M_DCPuff.M_DCPuff"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, A);
+		Mat->SetVectorParameterValue(TEXT("Tint"), Colour);
+		Mat->SetScalarParameterValue(TEXT("Glow"), Strength);
+		Mat->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		A->GetStaticMeshComponent()->SetMaterial(0, Mat);
+	}
+	else Paint(A->GetStaticMeshComponent(), Colour);
+	return A;
+}
+
+// a fire: licking flames, a tall column of smoke and a flickering light
 void ADCGameMode::Burn(const FVector& At, float Size)
 {
-	for (int32 I = 0; I < 7; ++I)
+	for (int32 I = 0; I < 9; ++I)
 	{
-		const FVector Off(FMath::FRandRange(-30.f, 30.f) * Size, FMath::FRandRange(-30.f, 30.f) * Size, 30 * Size);
-		Flames.Add(Glow(At + Off, FVector(28, 28, 75) * Size, I % 3 ? FLinearColor(1.f, 0.22f, 0.01f) : FLinearColor(1.f, 0.55f, 0.08f), I % 3 ? 5.f : 9.f, TEXT("Cone")));
+		const FVector Off(FMath::FRandRange(-55.f, 55.f) * Size, FMath::FRandRange(-55.f, 55.f) * Size, FMath::FRandRange(25.f, 90.f) * Size);
+		const float Big = (I < 3 ? 95.f : 58.f) * Size;
+		AActor* A = Soft(At + Off, FVector(Big), I % 3 ? FLinearColor(1.f, 0.24f, 0.015f) : FLinearColor(1.f, 0.6f, 0.12f), I % 3 ? 2.6f : 5.f, 0.9f);
+		Licks.Add({ A, At + Off, Big, I * 1.7f + Size, false });
 	}
+	for (int32 I = 0; I < 12; ++I)
+		Licks.Add({ Soft(At, FVector(100), FLinearColor(0.035f, 0.026f, 0.024f), 1.f, 0.75f), At + FVector(0, 0, 120 * Size), Size, I / 12.f, true });
 	UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
 	Light->SetMobility(EComponentMobility::Movable);
 	Light->RegisterComponent();
@@ -503,27 +573,13 @@ void ADCGameMode::Explode(const FVector& At)
 		Puffs.Add({ A, Velocity, 0, Life, From, To, Gravity });
 	};
 	// fireball, rising smoke, flung rubble and a flash of light
-	Add(Glow(At + FVector(0, 0, 90), FVector(100), FLinearColor(1.f, 0.4f, 0.04f), 6, TEXT("Sphere")), FVector(0, 0, 150), 0.25f, 1.2f, 3.2f, 0);
-	for (int32 I = 0; I < 7; ++I)
-		Add(Glow(At + FVector(FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(-160.f, 160.f), FMath::FRandRange(20.f, 180.f)), FVector(100), FLinearColor(1.f, 0.14f, 0.005f), 3, TEXT("Sphere")),
-			FVector(0, 0, FMath::FRandRange(80.f, 260.f)), FMath::FRandRange(0.35f, 0.7f), 0.7f, 1.7f, 0);
-	for (int32 I = 0; I < 12; ++I)
-	{
-		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(At + FVector(FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(40.f, 220.f)), FRotator::ZeroRotator);
-		A->SetMobility(EComponentMobility::Movable);
-		A->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Sphere")));
-		A->SetActorEnableCollision(false);
-		A->GetStaticMeshComponent()->SetCastShadow(false);
-		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Street/Materials/M_Glass.M_Glass"), nullptr, LOAD_Quiet | LOAD_NoWarn))
-		{
-			UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, A);
-			Mat->SetVectorParameterValue(TEXT("Tint"), FLinearColor(0.025f, 0.022f, 0.02f));
-			Mat->SetScalarParameterValue(TEXT("Opacity"), 0.3f);
-			A->GetStaticMeshComponent()->SetMaterial(0, Mat);
-		}
-		else Paint(A->GetStaticMeshComponent(), FLinearColor(0.02f, 0.02f, 0.02f));
-		Add(A, FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(90.f, 240.f)), FMath::FRandRange(1.8f, 3.2f), 1.0f, 3.2f, 0);
-	}
+	Add(Soft(At + FVector(0, 0, 120), FVector(100), FLinearColor(1.f, 0.55f, 0.1f), 6, 0.95f), FVector(0, 0, 150), 0.3f, 2.5f, 6.5f, 0);
+	for (int32 I = 0; I < 14; ++I)
+		Add(Soft(At + FVector(FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(-220.f, 220.f), FMath::FRandRange(20.f, 240.f)), FVector(100), FLinearColor(1.f, 0.2f, 0.01f), 3, 0.9f),
+			FVector(0, 0, FMath::FRandRange(100.f, 320.f)), FMath::FRandRange(0.45f, 1.0f), 1.2f, 3.0f, 0);
+	for (int32 I = 0; I < 14; ++I)
+		Add(Soft(At + FVector(FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(60.f, 260.f)), FVector(100), FLinearColor(0.04f, 0.028f, 0.024f), 1, 0.85f),
+			FVector(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(90.f, 260.f)), FMath::FRandRange(2.2f, 4.2f), 1.6f, 4.8f, 0);
 	for (int32 I = 0; I < 14; ++I)
 	{
 		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(At + FVector(0, 0, 30), FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0));
@@ -578,13 +634,31 @@ void ADCGameMode::RunEffects(float Delta)
 		}
 		F.Light->SetIntensity(2500 * FMath::Square(1 - F.Age / 0.5f));
 	}
+	// a red flare marks where the bombs are going
+	if (!Flare)
+	{
+		Flare = NewObject<UPointLightComponent>(this);
+		Flare->SetMobility(EComponentMobility::Movable);
+		Flare->RegisterComponent();
+		Flare->SetIntensityUnits(ELightUnits::Candelas);
+		Flare->SetLightColor(FLinearColor(1.f, 0.03f, 0.02f));
+		Flare->SetAttenuationRadius(1600);
+	}
+	Flare->SetIntensity(Sim->Strike.Left > 0 ? 600.f : 0.f);
+	if (Sim->Strike.Left > 0)
+	{
+		const FVector Mark = Cm(Sim->Strike.Where, 60);
+		Flare->SetWorldLocation(Mark + FVector(0, 0, 120));
+		if (FMath::FRand() < Delta * 12)
+			Puffs.Add({ Soft(Mark, FVector(60), FLinearColor(1.f, 0.015f, 0.008f), 2.5f, 0.8f), FVector(FMath::FRandRange(-40.f, 40.f), FMath::FRandRange(-40.f, 40.f), 260), 0, 1.6f, 0.5f, 2.2f, 0 });
+	}
 	// where the bombs will land
 	if (Sim->Strike.Left > 0)
 		for (int32 I = 0; I < Sim->Strike.Left; ++I)
 		{
 			const FVector2D Way(FMath::Cos(FMath::DegreesToRadians(Sim->Strike.Yaw)), FMath::Sin(FMath::DegreesToRadians(Sim->Strike.Yaw)));
 			const FVector2D P = Sim->Strike.Where + Way * ((3 - (I + 1)) * -4.f + 0.f) + Way * ((5 - Sim->Strike.Left) * 4.f - 4.f);
-			DrawDebugCircle(GetWorld(), Cm(P, 12), 220, 32, FColor(255, 60, 40), false, -1, 0, 3, FVector(1, 0, 0), FVector(0, 1, 0), false);
+			DrawDebugCircle(GetWorld(), Cm(P, 12), 220, 32, FColor(255, 60, 40), false, -1, 0, 1.5f, FVector(1, 0, 0), FVector(0, 1, 0), false);
 		}
 }
 
@@ -738,13 +812,15 @@ void ADCGameMode::Draw()
 		{
 			// the player's own tracer starts ahead of the sight so it never covers it
 			const FVector Start = E.bPlayer ? From + (To - From).GetSafeNormal() * 250 - FVector(0, 0, 18) : From;
-			if (!E.bPlayer || ++Shots % 3 == 0) DrawDebugLine(GetWorld(), Start, To, FColor(255, 190, 90), false, 0.04f, 0, 1.2f);
+			if (!E.bPlayer || ++Shots % 3 == 0) DrawDebugLine(GetWorld(), Start, To, FColor(255, 205, 110), false, 0.06f, 0, 2.2f);
 			const DC::FSoldier* S = Sim->Find(E.Id);
 			Flash->SetWorldLocation(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 90);
 			// kept low and small for the player, so it never covers the sights
 			if (!E.bPlayer) MuzzleGlow->SetActorLocation(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 95 - FVector(0, 0, 22));
 			MuzzleGlow->SetActorHiddenInGame(E.bPlayer);
 			FlashTime = 0.05f;
+			if (!E.bPlayer)
+				Puffs.Add({ Soft(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 100 - FVector(0, 0, 20), FVector(45), FLinearColor(1.f, 0.6f, 0.18f), 20, 1), FVector::ZeroVector, 0, 0.06f, 0.45f, 0.7f, 0 });
 			PlaySoundAt(*FString::Printf(TEXT("rifle%d"), FMath::RandRange(1, 3)), From, E.bPlayer ? 0.8f : 0.5f);
 			break;
 		}
@@ -813,11 +889,23 @@ void ADCGameMode::Tick(float DeltaSeconds)
 	RunEffects(bPaused ? 0.f : DeltaSeconds);
 	if (FlashTime <= 0) MuzzleGlow->SetActorHiddenInGame(true);
 	const float Now = GetWorld()->TimeSeconds;
-	for (int32 I = 0; I < Flames.Num(); ++I)
+	for (const FLick& L : Licks)
 	{
-		const float Lick = 0.75f + 0.25f * FMath::Sin(Now * (7 + I % 5) + I * 1.7f) + 0.15f * FMath::Sin(Now * 17 + I);
-		const FVector Scale = Flames[I]->GetActorScale3D();
-		Flames[I]->SetActorScale3D(FVector(Scale.X, Scale.Y, Scale.X * 2.7f * Lick));
+		if (!L.Actor.IsValid()) continue;
+		if (L.bSmoke)
+		{
+			// each puff climbs, swells and drifts, then starts again at the bottom
+			const float T = FMath::Frac(Now * 0.09f + L.Phase);
+			L.Actor->SetActorLocation(L.At + FVector(T * 420, T * T * 260, T * 1500) * L.Size);
+			const float Fade = FMath::Min(1.f, (1 - T) * 3.f) * FMath::Min(1.f, T * 8.f);
+			L.Actor->SetActorScale3D(FVector((0.7f + T * 3.2f) * L.Size * Fade));
+		}
+		else
+		{
+			const float Lick = 0.8f + 0.25f * FMath::Sin(Now * 7 + L.Phase * 3) + 0.15f * FMath::Sin(Now * 17 + L.Phase);
+			L.Actor->SetActorScale3D(FVector(L.Size, L.Size, L.Size * 1.7f * Lick) / 100);
+			L.Actor->SetActorLocation(L.At + FVector(0, 0, 18 * FMath::Sin(Now * 5 + L.Phase)));
+		}
 	}
 	for (int32 I = 0; I < FireLights.Num(); ++I)
 		FireLights[I]->SetIntensity(170 * (0.85f + 0.15f * FMath::Sin(Now * 11 + I * 2) * FMath::Sin(Now * 5 + I)));
@@ -949,11 +1037,15 @@ void ADCPawn::BeginPlay()
 	Look2.bOverride_MotionBlurAmount = true;
 	Look2.MotionBlurAmount = 0;
 	Look2.bOverride_ColorGain = true;
-	Look2.ColorGain = FVector4(1.12f, 1.0f, 0.88f, 1.f);   // warm, as in the mock-ups
+	Look2.ColorGain = FVector4(1.06f, 1.0f, 0.95f, 1.f);   // warm, as in the mock-ups
 	Look2.bOverride_ColorContrast = true;
 	Look2.ColorContrast = FVector4(1.06f, 1.06f, 1.06f, 1.f);
 	Look2.bOverride_VignetteIntensity = true;
 	Look2.VignetteIntensity = 0.5f;
+	Look2.bOverride_BloomIntensity = true;
+	Look2.BloomIntensity = 0.7f;
+	Look2.bOverride_ColorSaturation = true;
+	Look2.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
 	DCArt::Scan();
 	const TArray<UStaticMesh*> Rifle = DCArt::Models(TEXT("/Game/Casting/rifle"));
 	if (!Rifle.Num()) return;
@@ -1018,7 +1110,7 @@ void ADCPawn::EnterOverseer()
 	if (DC::FSoldier* S = Mode->Sim->Find(Mode->Sim->Controlled)) { Look = S->Pos; Selected = S->Id; }
 	Mode->Sim->Release();
 	bOverseer = true;
-	Camera->PostProcessSettings.AutoExposureBias = 1.5f;
+	Camera->PostProcessSettings.AutoExposureBias = 0.45f;
 	Gun->SetVisibility(false, true);
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
@@ -1192,18 +1284,20 @@ void ADCHUD::DrawHUD()
 	ADCPawn* Pawn = Cast<ADCPawn>(GetOwningPawn());
 	if (!Mode || !Mode->Sim || !Pawn || !Canvas) return;
 	DC::FSim& Sim = *Mode->Sim;
-	UFont* Font = GEngine->GetLargeFont();
 	const float W = Canvas->SizeX, H = Canvas->SizeY, S = H / 1080.f;
 	const FLinearColor Panel(0.006f, 0.005f, 0.005f, 0.82f), White(0.86f, 0.82f, 0.72f), Dim(0.55f, 0.52f, 0.46f), Coral(1.f, 0.12f, 0.065f), Ink(0.01f, 0.008f, 0.006f);
-	// Size is the letter height on a 1080p screen
-	auto Measure = [this, Font, S](const FString& T, float Size) { float TW = 0, TH = 0; GetTextSize(T, TW, TH, Font, 1); return TH > 0 ? TW * Size * S / TH : 0.f; };
-	auto Text = [this, Font, S, &Measure](const FString& T, float X, float Y, FLinearColor C, float Size, int32 Align = 0)
+	// Size is the line height on a 1080p screen
+	auto Letters = [S](float Size) { return FCoreStyle::GetDefaultFontStyle("BoldCondensed", Size * S * 0.66f); };
+	auto Measure = [&Letters](const FString& T, float Size)
 	{
-		float TW = 0, TH = 0;
-		GetTextSize(T, TW, TH, Font, 1);
-		if (TH <= 0) return;
+		return float(FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(T, Letters(Size)).X);
+	};
+	auto Text = [this, &Letters, &Measure](const FString& T, float X, float Y, FLinearColor C, float Size, int32 Align = 0)
+	{
 		X -= Measure(T, Size) * (Align / 2.f);
-		DrawText(T, C, X, Y, Font, Size * S / TH);
+		FCanvasTextItem Item(FVector2D(X, Y), FText::FromString(T), Letters(Size), C);
+		Item.Font = LoadObject<UFont>(nullptr, TEXT("/Engine/EngineFonts/Roboto.Roboto"));
+		Canvas->DrawItem(Item);
 	};
 	auto Box = [this](float X, float Y, float BW, float BH, FLinearColor C) { DrawRect(C, X, Y, BW, BH); };
 

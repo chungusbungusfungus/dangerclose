@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace DCArt
 {
@@ -12,7 +13,7 @@ namespace DCArt
 
 	void Scan()
 	{
-		Registry().ScanPathsSynchronous({ TEXT("/Game/Street"), TEXT("/Game/Casting"), TEXT("/Game/Anim"), TEXT("/Game/Audio"), TEXT("/Game/Characters") });
+		Registry().ScanPathsSynchronous({ TEXT("/Game/Street"), TEXT("/Game/Casting"), TEXT("/Game/Anim"), TEXT("/Game/Audio"), TEXT("/Game/Characters"), TEXT("/Game/FX") });
 	}
 
 	template <class T> static TArray<T*> Load(const FString& Folder)
@@ -49,6 +50,9 @@ namespace DCArt
 				if (UMaterialInterface* Mat = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn))
 				{
 					Part->SetMaterial(I, Mat);
+					FLinearColor Shine;
+					if (Name.Contains(TEXT("_lit")) && Mat->GetVectorParameterValue(FName(TEXT("Glow")), Shine))
+						Part->CreateDynamicMaterialInstance(I, Mat)->SetVectorParameterValue(TEXT("Glow"), Shine * 2.6f);
 					break;
 				}
 				int32 Cut;

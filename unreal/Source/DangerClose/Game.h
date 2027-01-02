@@ -61,10 +61,14 @@ private:
 	UPROPERTY() UPointLightComponent* Flash;
 	struct FTall { TWeakObjectPtr<AActor> Actor; FVector At, Scale, Mid; bool bLow = false; };
 	TArray<FTall> Tall;
-	UPROPERTY() TArray<AActor*> Flames;
 	UPROPERTY() TArray<UPointLightComponent*> FireLights;
 	UPROPERTY() AActor* MuzzleGlow;
 	void Burn(const FVector& At, float Size);
+	// a soft churning ball: flame, smoke, blast
+	AActor* Soft(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, float Opacity);
+	struct FLick { TWeakObjectPtr<AActor> Actor; FVector At; float Size, Phase; bool bSmoke; };
+	TArray<FLick> Licks;
+	UPROPERTY() UPointLightComponent* Flare;
 	struct FPuff { TWeakObjectPtr<AActor> Actor; FVector Velocity; float Age = 0, Life = 1, From = 1, To = 1, Gravity = 0; };
 	TArray<FPuff> Puffs;
 	struct FFlash { TWeakObjectPtr<UPointLightComponent> Light; float Age = 0; };
