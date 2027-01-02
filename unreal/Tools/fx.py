@@ -77,3 +77,14 @@ dusk = custom(sky, "float h = saturate(-V.z);"
 mel.connect_material_property(dusk, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
 finish(sky)
 unreal.log("DCFX done")
+
+# the rifle optic's lens: a faint tint you look through
+glass = material("M_DCGlass")
+glass.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+glass.set_editor_property("two_sided", True)
+mel.connect_material_property(node(glass, unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.05, 0.12, 0.09, 1)),
+                              "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+mel.connect_material_property(node(glass, unreal.MaterialExpressionConstant, r=0.08), "", unreal.MaterialProperty.MP_OPACITY)
+mel.recompile_material(glass)
+lib.save_asset(OUT + "/M_DCGlass")
+unreal.log("FX made glass")

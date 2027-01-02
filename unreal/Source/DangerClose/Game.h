@@ -53,6 +53,7 @@ public:
 	void Say(const FString& Text, float Seconds = 4) { Message = Text; MessageTime = Seconds; }
 	void Restart();
 	void PlaySoundAt(const TCHAR* Name, const FVector& Where, float Volume);
+	void PlayOwn(const TCHAR* Name, float Volume);
 	float Shake = 0;
 
 private:
@@ -76,6 +77,11 @@ private:
 	void Explode(const FVector& At);
 	void RunEffects(float Delta);
 	void InputTest();
+	void GunTest();
+	void CarTest();
+	UPROPERTY() class ACameraActor* TestEye = nullptr;
+	void AudioTest(float Delta);
+	bool bAudioTest = false;
 	TUniquePtr<DC::FBot> Bot;   // -dcbot: a computer plays the real game
 	int32 BotGames = 0, Booms = 0, Deaths = 0;
 	float TestTime = 0, TestYaw = 0;
@@ -108,12 +114,18 @@ private:
 	UPROPERTY() UCameraComponent* Camera;
 	UPROPERTY() USceneComponent* Gun;
 	FVector2D Look = FVector2D(-4, 0);
-	float Zoom = 52, Kick = 0, ViewYaw = 0, ViewPitch = 0, Bob = 0, LastClick = -10;
+	float Zoom = 56, Kick = 0, ViewYaw = 0, ViewPitch = 0, Bob = 0, LastClick = -10;
 	bool bStarted = false, bRealRifle = false;
 	float Sensitivity = 2.2f;
 	void CallStrike(const FVector2D& Where, float Yaw);
 	bool CursorOnGround(FVector2D& Out) const;
 	void FirstPerson(float Dt);
+	void PoseGun(float Dt, bool bAim, float ReloadDone);
+	UPROPERTY() USceneComponent* LeftArm = nullptr;
+	UPROPERTY() UStaticMeshComponent* Magazine = nullptr;
+	UPROPERTY() UStaticMeshComponent* Bolt = nullptr;
+	FVector MagazineHome, BoltHome, Sight = FVector(36, 0, 12), GunAt = FVector(4, 14, -17);
+	float AimBlend = 0;
 	void Overseer(float Dt);
 };
 

@@ -35,9 +35,9 @@ namespace DC
 		Add(EBox::Sandbag, 2.65f, 3.35f, -5.2f, -1.6f, 1.1f);
 		Add(EBox::Sandbag, 2.65f, 3.35f, 1.6f, 5.2f, 1.1f);
 		Add(EBox::Sandbag, -3.4f, 0.2f, -5.9f, -5.2f, 1.1f);
-		Add(EBox::Car, -19, -14.4f, 1, 3, 1.5f);
-		Add(EBox::Car, 19, 23.6f, -4, -2, 1.5f);
-		Add(EBox::Car, -1, 1, 17, 21.6f, 1.5f);
+		Add(EBox::Car, -16, -11.4f, 1.5f, 3.5f, 1.5f);
+		Add(EBox::Car, 13, 17.6f, -4.5f, -2.5f, 1.5f);
+		Add(EBox::Car, 2, 4, 11.5f, 16.1f, 1.5f);
 		Add(EBox::Car, 38, 42.6f, 2.5f, 4.5f, 1.5f);
 		Add(EBox::Car, 54, 56, -21, -16.4f, 1.5f);
 		Add(EBox::Car, 72, 76.6f, -5, -3, 1.5f);

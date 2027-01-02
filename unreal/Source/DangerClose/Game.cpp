@@ -1,10 +1,12 @@
 #include "Game.h"
 #include "Art.h"
+#include "Props.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/SkyAtmosphereComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/PointLightComponent.h"
@@ -24,6 +26,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Sound/SoundAttenuation.h"
+#include "Sound/SoundConcurrency.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "Sound/SoundWave.h"
 #include "UnrealClient.h"
 #include "CanvasItem.h"
@@ -189,17 +193,24 @@ void ADCBody::ShowSoldier(const DC::FSoldier& S)
 	if (!Skin) { Show(S.Pos, S.Yaw, DC::EZState::Walk, 1, S.bAlive); return; }
 	SetActorLocationAndRotation(Cm(S.Pos), FRotator(0, S.Yaw, 0));
 	Hold(!S.bAlive);
-	if (!S.bAlive) Play(TEXT("s_death"), false, 1);
-	else if (S.Reload > 0) Play(TEXT("s_reload"), false, 1);
+	if (!S.bAlive) Play(TEXT("s_death"), false, 1.8f);
+	else if (S.Reload > 0)
+	{
+		// the whole motion in exactly the time the reload takes
+		const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Anim/s_reload.s_reload"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+		Play(TEXT("s_reload"), false, Clip ? Clip->GetPlayLength() / 2.2f : 1.f);
+	}
 	else if (S.bMoving) Play(TEXT("s_walk"), true, 1.4f);
 	else Play(TEXT("s_idle"), true, 1);
 	if (!Weapon) return;
-	static const FName Right(TEXT("mixamorig_RightHand")), Left(TEXT("mixamorig_LeftHand"));
-	const FVector Grip = Skin->GetSocketLocation(Right);
-	FVector Along = Skin->GetSocketLocation(Left) - Grip;
-	// hands together, as in a reload or a fall: keep pointing ahead
-	if (Along.Size() < 12 || !S.bAlive) Along = GetActorForwardVector();
-	Weapon->SetWorldLocationAndRotation(Grip, FRotationMatrix::MakeFromXZ(Along.GetSafeNormal(), FVector::UpVector).Rotator());
+	// The rifle is fixed to the right hand, as it would be in the hand's socket. The offset was read from the
+	// aiming pose: barrel straight ahead, the wrist a little behind, outside and below the grip.
+	static const FName Right(TEXT("mixamorig_RightHand"));
+	static const FQuat Aiming = FRotator(-37.17f, -83.37f, 81.13f).Quaternion();
+	static const FTransform Held(Aiming.Inverse(), Aiming.UnrotateVector(FVector(6, -7, 5)));
+	FTransform Hand = Skin->GetSocketTransform(Right);
+	Hand.SetScale3D(FVector::OneVector);
+	Weapon->SetWorldTransform(Held * Hand);
 }
 
 void ADCBody::Show(const FVector2D& Pos, float Yaw, DC::EZState State, float T, bool bAlive, float Speed)
@@ -250,7 +261,13 @@ void ADCGameMode::BeginPlay()
 	Flash->SetIntensityUnits(ELightUnits::Candelas);
 	Flash->SetIntensity(0);
 	BuildStreet();
+	// the second car in the battle's list is the one alight
+	int32 Cars = 0;
+	for (const DC::FBoxRec& B : Sim->Boxes)
+		if (B.Kind == DC::EBox::Car && Cars++ == 1)
+			Burn(FVector((B.MaxX + B.MinX) * 50 + 110, (B.MaxY + B.MinY) * 50, 105), 1.05f);
 	if (FParse::Param(FCommandLine::Get(), TEXT("dcauto"))) { AutoFight(); return; }
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcaudio"))) { bAudioTest = true; bPaused = true; return; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("dcbot"))) Bot = MakeUnique<DC::FBot>(DC::ESkill::Player, 3);
 	Say(TEXT("Hold the intersection. WASD move, mouse aim, R reload, Tab commands from above."), 10);
 }
@@ -478,6 +495,12 @@ void ADCGameMode::BuildStreet()
 		Slab(FVector(X, Y + (Y > 0 ? -45 : 45), 535), FVector(30, 100, 14), 0, FLinearColor(0.02f, 0.02f, 0.02f));
 	}
 
+	for (float Cross : { 0.f, 5500.f })
+	{
+		DCProps::Signal(W, FVector(Cross + 640, 640, 0), -420);
+		DCProps::Signal(W, FVector(Cross + 640, -640, 0), 420);
+	}
+
 	FRandomStream Random(7);
 	const TCHAR* Litter[] = { TEXT("metal_trash_can"), TEXT("trashbag"), TEXT("cardboard_box_01"), TEXT("barrel_03"),
 		TEXT("old_military_crate"), TEXT("wooden_crate_02"), TEXT("fire_hydrant") };
@@ -662,6 +685,140 @@ void ADCGameMode::RunEffects(float Delta)
 		}
 }
 
+// -dcaudio: one sound at a time at set distances and sides from a fixed ear, recording what comes out
+// (Saved/BouncedWavFiles/AudioTest.wav, read by Tools/audio-falloff.py)
+void ADCGameMode::AudioTest(float Delta)
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC) return;
+	FApp::SetUnfocusedVolumeMultiplier(1);   // the test window may be behind others
+	const FVector Ear(0, 0, 160);
+	PC->SetAudioListenerOverride(nullptr, Ear, FRotator::ZeroRotator);
+	static const TCHAR* Names[] = { TEXT("zvoice4"), TEXT("zdeath1"), TEXT("rifle1") };
+	static const FVector2D Spots[] = { { 2, 0 }, { 8, 0 }, { 16, 0 }, { 28, 0 }, { 40, 0 }, { 0, -8 }, { 0, 8 }, { -8, 0 } };
+	const float Before = TestTime;
+	TestTime += Delta;
+	if (Before == 0) { UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 60.f); return; }
+	for (int32 N = 0; N < 3; ++N)
+		for (int32 I = 0; I < 8; ++I)
+		{
+			const float T = 2.f + (N * 8 + I) * 2.f;
+			if (Before < T && TestTime >= T)
+				PlaySoundAt(Names[N], Ear + FVector(Spots[I].X, Spots[I].Y, 0) * 100, 1.f);
+		}
+	if (Before < 51 && TestTime >= 51)
+	{
+		UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, TEXT("AudioTest"), TEXT(""));
+		UE_LOG(LogTemp, Display, TEXT("DCAUDIO recorded"));
+	}
+	if (TestTime > 55) FPlatformMisc::RequestExit(false);
+}
+
+// -dcgun: pictures of the rifle in the player's hands (hip, sights, firing, through a reload) and of a
+// soldier seen from outside, into Saved/Screenshots (Tools/gun-test.sh)
+void ADCGameMode::GunTest()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC) return;
+	Sim->Zombies.Reset();
+	const float Before = TestTime;
+	TestTime += FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
+	auto At = [Before, this](float T) { return Before < T && TestTime >= T; };
+	auto Key = [PC](const FKey& K, bool bDown) { PC->InputKey(FInputKeyEventArgs::CreateSimulated(K, bDown ? IE_Pressed : IE_Released, bDown ? 1.f : 0.f)); };
+	auto Shot = [&At](float T, const FString& Name) { if (At(T)) FScreenshotRequest::RequestScreenshot(Name, false, false); };
+	Shot(5, TEXT("gun_a_hip"));
+	if (At(5.5f)) Key(EKeys::RightMouseButton, true);
+	Shot(7, TEXT("gun_b_aim"));
+	if (At(7.2f)) Key(EKeys::LeftMouseButton, true);
+	Shot(7.5f, TEXT("gun_c_aimfire"));
+	if (At(7.6f)) Key(EKeys::LeftMouseButton, false);
+	if (At(8)) Key(EKeys::RightMouseButton, false);
+	if (At(9)) Key(EKeys::R, true);
+	if (At(9.1f)) Key(EKeys::R, false);
+	for (int32 I = 0; I < 7; ++I) Shot(9.15f + I * 0.34f, FString::Printf(TEXT("gun_r%d"), I));
+
+	// the same man from outside
+	static const float Outside = 13;
+	if (Sim->Soldiers.Num() < 2) return;
+	DC::FSoldier& Man = Sim->Soldiers[1];
+	if (At(Outside - 1))
+	{
+		ACameraActor* Eye = GetWorld()->SpawnActor<ACameraActor>();
+		Eye->GetCameraComponent()->SetFieldOfView(40);
+		Eye->GetCameraComponent()->bConstrainAspectRatio = false;
+		Eye->GetCameraComponent()->PostProcessSettings.bOverride_AutoExposureMethod = true;
+		Eye->GetCameraComponent()->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		Eye->GetCameraComponent()->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		Eye->GetCameraComponent()->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		Eye->GetCameraComponent()->PostProcessSettings.bOverride_AutoExposureBias = true;
+		Eye->GetCameraComponent()->PostProcessSettings.AutoExposureBias = 1.8f;
+		TestEye = Eye;
+		PC->SetViewTarget(Eye);
+	}
+	if (TestEye)
+	{
+		// off the front quarter, then from the side
+		const float Round = TestTime < Outside + 4 ? 35.f : 90.f;
+		const FVector Chest = Cm(Man.Pos, Man.bAlive && TestTime < 21.5f ? 115 : 60);
+		const FVector From = Chest + FRotator(0, Man.Yaw + Round, 0).Vector() * (Man.bAlive && TestTime < 21.5f ? 330 : 520) + FVector(0, 0, Man.bAlive && TestTime < 21.5f ? 25 : 220);
+		TestEye->SetActorLocationAndRotation(From, (Chest - From).Rotation());
+	}
+	for (int32 Side = 0; Side < 2; ++Side)
+	{
+		const float T = Outside + Side * 4;
+		const TCHAR* Tag = Side ? TEXT("side") : TEXT("front");
+		Shot(T, FString::Printf(TEXT("man_%s_0idle"), Tag));
+		if (At(T + 0.3f)) { Man.Mag = 5; Sim->Reload(Man); }
+		for (int32 I = 0; I < 6; ++I) Shot(T + 0.5f + I * 0.4f, FString::Printf(TEXT("man_%s_r%d"), Tag, I));
+	}
+	if (At(21.5f)) { Man.Yaw = 0; Sim->Order(Man.Id, Man.Pos + FVector2D(-8, 0)); }
+	for (int32 I = 0; I < 3; ++I) Shot(22.4f + I * 0.45f, FString::Printf(TEXT("man_walk%d"), I));
+	if (At(24)) { Man.bAlive = false; Man.Health = 0; }
+	for (int32 I = 0; I < 3; ++I) Shot(24.3f + I * 0.7f, FString::Printf(TEXT("man_z_fall%d"), I));
+	if (At(26.5f)) FPlatformMisc::RequestExit(false);
+}
+
+// -dccars: one picture of each car in the battle, into Saved/Screenshots (Tools/car-test.sh)
+void ADCGameMode::CarTest()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC) return;
+	Sim->Zombies.Reset();
+	const float Before = TestTime;
+	TestTime += FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
+	if (!TestEye)
+	{
+		TestEye = GetWorld()->SpawnActor<ACameraActor>();
+		UCameraComponent* C = TestEye->GetCameraComponent();
+		C->SetFieldOfView(60);
+		C->bConstrainAspectRatio = false;
+		C->PostProcessSettings.bOverride_AutoExposureMethod = true;
+		C->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		C->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		C->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		C->PostProcessSettings.bOverride_AutoExposureBias = true;
+		C->PostProcessSettings.AutoExposureBias = 0.8f;
+	}
+	PC->SetViewTarget(TestEye);
+	int32 I = 0;
+	for (const DC::FBoxRec& B : Sim->Boxes)
+	{
+		if (B.Kind != DC::EBox::Car) continue;
+		const float Start = 2.f + I * 2.f;
+		const FVector At((B.MaxX + B.MinX) * 50, (B.MaxY + B.MinY) * 50, 70);
+		if (TestTime >= Start && TestTime < Start + 2)
+		{
+			// from the road side, off one end
+			const FVector From = At + FVector(At.X > 100 ? -520 : 520, At.Y > 0 ? -430 : 430, 220);
+			TestEye->SetActorLocationAndRotation(From, (At - From).Rotation());
+			if (Before < Start + 1.5f && TestTime >= Start + 1.5f)
+				FScreenshotRequest::RequestScreenshot(FString::Printf(TEXT("car_%d"), I), false, false);
+		}
+		++I;
+	}
+	if (TestTime > 2.f + I * 2.f + 0.5f) FPlatformMisc::RequestExit(false);
+}
+
 // presses the keys the way a player would and reports what answered: -dcinput
 void ADCGameMode::InputTest()
 {
@@ -714,7 +871,7 @@ void ADCGameMode::BuildBlocks()
 	for (int32 X = -2800; X < 8800; X += 500) Add(FVector(X, 0, 1), FVector(200, 14, 2), FLinearColor(0.5f, 0.32f, 0.03f));
 	auto Long = [](const TArray<UStaticMesh*>& M) { const FVector S = DCArt::Bounds(M).GetSize(); return FMath::Max(S.X, S.Y); };
 	auto AlongX = [](const TArray<UStaticMesh*>& M) { const FVector S = DCArt::Bounds(M).GetSize(); return S.X >= S.Y; };
-	const TArray<UStaticMesh*> Car = DCArt::Models(TEXT("/Game/Street/Models/covered_car"));
+	int32 Cars = 0;
 	const TArray<UStaticMesh*> Bag = DCArt::Models(TEXT("/Game/Street/Models/sandbags"));
 	const TArray<UStaticMesh*> Block = DCArt::Models(TEXT("/Game/Street/Models/concrete_road_barrier"));
 	for (const DC::FBoxRec& B : Sim->Boxes)
@@ -727,8 +884,12 @@ void ADCGameMode::BuildBlocks()
 			Add(At, Size - FVector(300, 300, 400), FLinearColor(0.012f, 0.01f, 0.01f));   // dark behind the fronts
 			Tall.Add({ Blocks.Last(), Blocks.Last()->GetActorLocation(), Blocks.Last()->GetActorScale3D(), At });
 		}
-		else if (B.Kind == DC::EBox::Car && Car.Num())
-			DCArt::Stand(GetWorld(), Car, FVector(At.X, At.Y, 0), (AlongX(Car) != bWallY) ? 0 : 90, Blocks);
+		else if (B.Kind == DC::EBox::Car)
+		{
+			// in the order the battle lays them out, each nose its own way
+			const int32 I = Cars++ % 6;
+			Blocks.Add(DCProps::Car(GetWorld(), DCProps::ECar(I), FVector(At.X, At.Y, 0), (bWallY ? 90 : 0) + (I == 2 || I == 3 ? 180 : 0)));
+		}
 		else if (B.Kind == DC::EBox::Barrier && Block.Num())
 		{
 			const float Length = bWallY ? Size.Y : Size.X, Each = Long(Block);
@@ -760,22 +921,67 @@ void ADCGameMode::BuildBlocks()
 	Sim->bBoxesChanged = false;
 }
 
+// How each family of sounds carries: full inside Near (cm), then falling by the same decibels for every metre,
+// DropDb down at Far, and duller with distance. Measured by -dcaudio.
+namespace
+{
+	struct FCarry { const TCHAR* Prefix; float Near, Far, DropDb, Hiss, Loud; int32 Most; };
+	const FCarry Carries[] =
+	{
+		{ TEXT("zvoice"), 150,  3200, 48, 900,  0.75f, 4 },
+		{ TEXT("zbite"),  150,  2200, 40, 1500, 0.9f,  3 },
+		{ TEXT("zdeath"), 150,  2600, 46, 900,  0.8f,  4 },
+		{ TEXT("rifle"),  300, 12000, 40, 2500, 1.0f,  10 },
+		{ TEXT("reload"), 100,  1500, 40, 3000, 0.8f,  3 },
+		{ TEXT("boom"),  1200, 25000, 34, 700,  1.6f,  4 },
+	};
+	const FCarry& CarryOf(const TCHAR* Name)
+	{
+		for (const FCarry& C : Carries) if (FCString::Strncmp(Name, C.Prefix, FCString::Strlen(C.Prefix)) == 0) return C;
+		return Carries[3];
+	}
+}
+
 void ADCGameMode::PlaySoundAt(const TCHAR* Name, const FVector& Where, float Volume)
 {
 	USoundWave* Sound = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
 	if (!Sound) { UE_LOG(LogTemp, Warning, TEXT("DCSOUND missing %s"), Name); return; }
-	static USoundAttenuation* Far = nullptr;
-	if (!Far)
+	const FCarry& C = CarryOf(Name);
+	static TMap<const FCarry*, TPair<USoundAttenuation*, USoundConcurrency*>> Made;
+	TPair<USoundAttenuation*, USoundConcurrency*>& How = Made.FindOrAdd(&C);
+	if (!How.Key)
 	{
-		Far = NewObject<USoundAttenuation>();
-		Far->AddToRoot();
-		Far->Attenuation.bAttenuate = true;
-		Far->Attenuation.bSpatialize = true;
-		Far->Attenuation.AttenuationShapeExtents = FVector(300);
-		Far->Attenuation.FalloffDistance = 4500;
-		Far->Attenuation.bAttenuateWithLPF = true;
+		How.Key = NewObject<USoundAttenuation>();
+		How.Key->AddToRoot();
+		FSoundAttenuationSettings& A = How.Key->Attenuation;
+		A.bAttenuate = true;
+		A.bSpatialize = true;
+		A.NonSpatializedRadiusStart = 600;   // right beside you is not one ear only
+		A.DistanceAlgorithm = EAttenuationDistanceModel::NaturalSound;
+		A.dBAttenuationAtMax = -C.DropDb;
+		A.AttenuationShape = EAttenuationShape::Sphere;
+		A.AttenuationShapeExtents = FVector(C.Near);
+		A.FalloffDistance = C.Far - C.Near;
+		// silent past the far edge instead of holding at DropDb
+		A.FalloffMode = ENaturalSoundFalloffMode::Silent;
+		A.bAttenuateWithLPF = true;
+		A.LPFRadiusMin = C.Near * 2;
+		A.LPFRadiusMax = C.Far;
+		A.LPFFrequencyAtMin = 20000;
+		A.LPFFrequencyAtMax = C.Hiss;
+		How.Value = NewObject<USoundConcurrency>();
+		How.Value->AddToRoot();
+		How.Value->Concurrency.MaxCount = C.Most;
+		How.Value->Concurrency.ResolutionRule = EMaxConcurrentResolutionRule::StopFarthestThenPreventNew;
 	}
-	UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Volume, FMath::FRandRange(0.94f, 1.06f), 0, Far);
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Volume * C.Loud, FMath::FRandRange(0.95f, 1.05f), 0, How.Key, How.Value);
+}
+
+// the player's own noises are in their ears, not out in the street
+void ADCGameMode::PlayOwn(const TCHAR* Name, float Volume)
+{
+	USoundWave* Sound = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (Sound) UGameplayStatics::PlaySound2D(this, Sound, Volume * CarryOf(Name).Loud, FMath::FRandRange(0.97f, 1.03f));
 }
 
 void ADCGameMode::Draw()
@@ -821,29 +1027,31 @@ void ADCGameMode::Draw()
 			FlashTime = 0.05f;
 			if (!E.bPlayer)
 				Puffs.Add({ Soft(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 100 - FVector(0, 0, 20), FVector(45), FLinearColor(1.f, 0.6f, 0.18f), 20, 1), FVector::ZeroVector, 0, 0.06f, 0.45f, 0.7f, 0 });
-			PlaySoundAt(*FString::Printf(TEXT("rifle%d"), FMath::RandRange(1, 3)), From, E.bPlayer ? 0.8f : 0.5f);
+			const FString Crack = FString::Printf(TEXT("rifle%d"), FMath::RandRange(1, 3));
+			if (E.bPlayer) PlayOwn(*Crack, 0.8f); else PlaySoundAt(*Crack, From, 0.6f);
 			break;
 		}
 		case DC::EEvent::Bite:
 			if (E.bPlayer && Pawn) Pawn->Hit = 0.7f;
-			PlaySoundAt(*FString::Printf(TEXT("growl%d"), FMath::RandRange(1, 3)), From, 0.9f);
+			if (E.bPlayer) PlayOwn(*FString::Printf(TEXT("zbite%d"), FMath::RandRange(1, 3)), 0.8f);
+			else PlaySoundAt(*FString::Printf(TEXT("zbite%d"), FMath::RandRange(1, 3)), From, 0.8f);
 			break;
 		case DC::EEvent::ZombieDeath:
-			if (E.Id % 2) PlaySoundAt(*FString::Printf(TEXT("moan%d"), FMath::RandRange(1, 11)), From, 0.5f);
+			PlaySoundAt(*FString::Printf(TEXT("zdeath%d"), FMath::RandRange(1, 4)), From, 0.8f);
 			break;
 		case DC::EEvent::ZombieGroan:
-			PlaySoundAt(*FString::Printf(TEXT("moan%d"), FMath::RandRange(1, 11)), From, 0.7f);
+			PlaySoundAt(*FString::Printf(TEXT("zvoice%d"), FMath::RandRange(1, 8)), From, 0.8f);
 			break;
 		case DC::EEvent::SoldierDeath:
 			if (const DC::FSoldier* S = Sim->Find(E.Id)) Say(S->Name + TEXT(" is down."));
 			break;
 		case DC::EEvent::Reload:
-			PlaySoundAt(TEXT("reload"), From, E.bPlayer ? 0.8f : 0.3f);
+			if (E.bPlayer) PlayOwn(TEXT("reload"), 0.8f); else PlaySoundAt(TEXT("reload"), From, 0.5f);
 			break;
 		case DC::EEvent::Boom:
 		{
 			Explode(From);
-			PlaySoundAt(TEXT("boom"), From, 2.2f);
+			PlaySoundAt(TEXT("boom"), From, 1.f);
 			if (Pawn) Shake = FMath::Max(Shake, 1.f - float(FVector::Dist(Pawn->GetActorLocation(), From)) / 5000.f);
 			break;
 		}
@@ -859,6 +1067,9 @@ void ADCGameMode::Draw()
 void ADCGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (bAudioTest) { AudioTest(DeltaSeconds); return; }
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcgun"))) GunTest();
+	if (FParse::Param(FCommandLine::Get(), TEXT("dccars"))) CarTest();
 	MessageTime -= DeltaSeconds;
 	Flash->SetIntensity((FlashTime -= DeltaSeconds) > 0 ? 25.f : 0.f);
 	if (!bPaused)
@@ -1062,25 +1273,69 @@ void ADCPawn::BeginPlay()
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCastShadow(false);
 		Part->RegisterComponent();
+		if (Mesh->GetName().Contains(TEXT("magazine"))) { Magazine = Part; MagazineHome = Part->GetRelativeLocation(); }
+		if (Mesh->GetName().Contains(TEXT("bolt"))) { Bolt = Part; BoltHome = Part->GetRelativeLocation(); }
+		// the optic's glass is a solid material on the model: look through it instead
+		UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/M_DCGlass.M_DCGlass"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+		const int32 Lens = Part->GetMaterialIndex(TEXT("optic_glass"));
+		if (Glass && Lens != INDEX_NONE) Part->SetMaterial(Lens, Glass);
 	}
+	// where the middle of the optic sits on the gun (3.2, 12.9 in the model's own space)
+	Sight = FVector(44, 0, -4) + Turn.RotateVector(FVector(0, 3.2f, 12.9f) - Box.GetCenter());
+	LeftArm = NewObject<USceneComponent>(this);
+	LeftArm->SetupAttachment(Gun);
+	LeftArm->RegisterComponent();
 	UStaticMesh* Round = Shape(TEXT("Cylinder"));
-	auto Limb = [this, Round](FVector From, FVector To, float Thick, FLinearColor Colour)
+	UStaticMesh* Ball = Shape(TEXT("Sphere"));
+	auto Limb = [this, Round, Ball](USceneComponent* On, FVector From, FVector To, float Thick, FLinearColor Colour)
 	{
 		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
 		Part->SetStaticMesh(Round);
-		Part->SetupAttachment(Gun);
+		Part->SetupAttachment(On);
 		Part->SetRelativeLocationAndRotation((From + To) / 2, FRotationMatrix::MakeFromZ(To - From).Rotator());
 		Part->SetRelativeScale3D(FVector(Thick, Thick, (To - From).Size()) / 100);
 		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Part->SetCastShadow(false);
 		Part->RegisterComponent();
 		Paint(Part, Colour);
+		// rounded ends, so it reads as a finger or an arm and not a cut pipe
+		for (const FVector& End : { From, To })
+		{
+			UStaticMeshComponent* Cap = NewObject<UStaticMeshComponent>(this);
+			Cap->SetStaticMesh(Ball);
+			Cap->SetupAttachment(On);
+			Cap->SetRelativeLocation(End);
+			Cap->SetRelativeScale3D(FVector(Thick) / 100);
+			Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Cap->SetCastShadow(false);
+			Cap->RegisterComponent();
+			Paint(Cap, Colour);
+		}
 	};
-	const FLinearColor Sleeve(0.09f, 0.11f, 0.045f), Glove(0.03f, 0.025f, 0.018f);
-	Limb(FVector(14, -30, -30), FVector(50, -4, -10), 8, Sleeve);
-	Limb(FVector(50, -4, -10), FVector(56, 0, -7), 6.5f, Glove);
-	Limb(FVector(0, 14, -30), FVector(32, 3, -12), 8.5f, Sleeve);
-	Limb(FVector(32, 3, -12), FVector(37, 0, -9), 6.5f, Glove);
+	// Gloved hands where the model has its pistol grip (x 24 to 29) and handguard (x 48 to 76, underside at -1.7).
+	const FLinearColor Sleeve(0.035f, 0.045f, 0.02f), Glove(0.007f, 0.007f, 0.006f), Knuckle(0.012f, 0.011f, 0.009f);
+	// left: cupped under the handguard
+	Limb(LeftArm, FVector(16, -30, -38), FVector(49, -7, -9), 9, Sleeve);
+	Limb(LeftArm, FVector(47, -8, -10), FVector(56, -3, -5), 5.5f, Glove);
+	Limb(LeftArm, FVector(55, -2.5f, -4.5f), FVector(63, -1, -4), 5, Glove);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const float X = 56 + 2.2f * I;
+		Limb(LeftArm, FVector(X, -1, -4.5f), FVector(X, 3.4f, -2.8f), 2.1f, Knuckle);
+		Limb(LeftArm, FVector(X, 3.4f, -3), FVector(X, 3.5f, 2.2f), 1.9f, Knuckle);
+	}
+	Limb(LeftArm, FVector(55, -3.6f, -3), FVector(62, -3.4f, 1.5f), 2.3f, Knuckle);
+	// right: round the grip
+	Limb(Gun, FVector(-4, 19, -36), FVector(19, 6, -13), 9.5f, Sleeve);
+	Limb(Gun, FVector(18, 7, -14), FVector(24, 3, -8), 5.5f, Glove);
+	Limb(Gun, FVector(24, 2.6f, -4), FVector(25.5f, 2.6f, -10), 4.6f, Glove);
+	for (int32 I = 0; I < 4; ++I)
+	{
+		const float Z = -4.5f - 2.1f * I;
+		Limb(Gun, FVector(26, 3.2f, Z), FVector(30, 0.8f, Z), 2, Knuckle);
+		Limb(Gun, FVector(30, 1, Z), FVector(28.5f, -2.4f, Z), 1.9f, Knuckle);
+	}
+	Limb(Gun, FVector(23, -1.5f, -4), FVector(31, -3, -2), 2.3f, Knuckle);
 	bRealRifle = true;
 }
 
@@ -1128,6 +1383,7 @@ void ADCPawn::Tick(float Delta)
 	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
 	APlayerController* PC = Cast<APlayerController>(GetController());
 	if (!Mode || !Mode->Sim || !PC) return;
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcaudio"))) return;
 	if (!bStarted) { bStarted = true; EnterSoldier(Mode->Sim->Soldiers[0].Id); }
 	Hit = FMath::Max(0.f, Hit - Delta);
 	DC::FSim& Sim = *Mode->Sim;
@@ -1144,7 +1400,16 @@ void ADCPawn::Tick(float Delta)
 		EnterOverseer();
 		Selected = -1;
 	}
-	if (bOverseer) Overseer(Delta); else FirstPerson(Delta);
+	if (bOverseer)
+	{
+		Overseer(Delta);
+		PC->SetAudioListenerOverride(nullptr, Cm(Look, 900), FRotator(0, Camera->GetComponentRotation().Yaw, 0));
+	}
+	else
+	{
+		PC->ClearAudioListenerOverride();
+		FirstPerson(Delta);
+	}
 }
 
 void ADCPawn::FirstPerson(float Delta)
@@ -1204,11 +1469,40 @@ void ADCPawn::FirstPerson(float Delta)
 	Camera->SetRelativeLocation(FVector::ZeroVector);
 	const float Rock = Mode->Shake * 1.4f;
 	Camera->SetWorldRotation(FRotator(ViewPitch + Kick + FMath::FRandRange(-Rock, Rock), ViewYaw + FMath::FRandRange(-Rock, Rock), 0));
-	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAim ? 55.f : 90.f, Delta, 12.f));
-	const float Dip = S->Reload > 0 ? 14 : 0;
-	const FVector Rest = bAim ? FVector(-6, 0, -9) : FVector(4, 14, -17);
-	Gun->SetRelativeLocation(FMath::VInterpTo(Gun->GetRelativeLocation(), Rest - FVector(Kick * 1.5f, 0, Dip), Delta, 14.f));
-	Gun->SetRelativeRotation(FRotator(-Dip * 2 + Kick, 0, Dip));
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAim && S->Reload <= 0 ? 55.f : 90.f, Delta, 12.f));
+	PoseGun(Delta, bAim && S->Reload <= 0, S->Reload > 0 ? 1.f - S->Reload / 2.2f : -1.f);
+}
+
+// The rifle in the player's hands. Done is how far through a reload, or below nought when not reloading:
+// tilt the gun in, drop the magazine, bring up a fresh one, seat it, work the bolt, back to the shoulder.
+void ADCPawn::PoseGun(float Delta, bool bAim, float Done)
+{
+	auto Step = [Done](float A, float B) { return FMath::SmoothStep(A, B, Done); };
+	const float Tilt = Done < 0 ? 0.f : Step(0.f, 0.14f) - Step(0.84f, 1.f);
+	// aiming, the optic sits on the middle of the screen
+	const FVector Want = bAim ? FVector(27, 0, 0) - Sight : FVector(4, 14, -17);
+	GunAt = FMath::VInterpTo(GunAt, Want, Delta, 16.f);
+	AimBlend = FMath::FInterpTo(AimBlend, bAim ? 1.f : 0.f, Delta, 16.f);
+
+	// a knock as the magazine seats and a tug on the bolt
+	const float Seat = Done < 0 ? 0.f : FMath::Max(0.f, 1 - FMath::Abs(Done - 0.62f) / 0.04f);
+	const float Rack = Done < 0 ? 0.f : FMath::Max(0.f, 1 - FMath::Abs(Done - 0.76f) / 0.06f);
+	const float Jump = Kick * FMath::Lerp(1.f, 0.15f, AimBlend);
+	const FRotator Turn(Jump + 14 * Tilt + 3 * Seat, -16 * Tilt, 32 * Tilt + 5 * Rack);
+	// turn about the grip, not about the eye
+	const FVector Grip(34, 0, -8);
+	const FVector Moved = Tilt * FVector(13, -9, 7) + FVector(-Kick * 1.5f - 3 * Rack, 0, 1.5f * Seat);
+	Gun->SetRelativeLocationAndRotation(GunAt + Moved + Grip - Turn.RotateVector(Grip), Turn);
+
+	if (!Magazine || !LeftArm) return;
+	// out and down with the old one, up from below with the new
+	const float Out = Done < 0 ? 0.f : Step(0.16f, 0.34f) - Step(0.42f, 0.62f);
+	Magazine->SetRelativeLocation(MagazineHome + FVector(0, 0, -34 * Out));
+	Magazine->SetVisibility(Gun->IsVisible() && !(Done > 0.33f && Done < 0.43f));
+	// the left hand leaves the handguard for the magazine and comes back for the bolt
+	const float Reach = Done < 0 ? 0.f : Step(0.08f, 0.18f) - Step(0.64f, 0.74f);
+	LeftArm->SetRelativeLocation(Reach * (FVector(-19, 0, -17) + FVector(0, -2, -30 * Out)));
+	if (Bolt) Bolt->SetRelativeLocation(BoltHome - FVector(6 * Rack, 0, 0));
 }
 
 void ADCPawn::CallStrike(const FVector2D& Where, float Yaw)
@@ -1351,12 +1645,17 @@ void ADCHUD::DrawHUD()
 	}
 	else if (DC::FSoldier* Man = Sim.Find(Sim.Controlled))
 	{
-		const float CX = W / 2, CY = H / 2, Gap = (Sim.Input.bAim ? 4 : 12) * S;
+		const float CX = W / 2, CY = H / 2, Gap = 12 * S;
 		const FLinearColor Cross(1, 1, 1, 0.8f);
-		Box(CX - 1, CY - 1, 2, 2, Cross);
-		Box(CX - Gap - 10 * S, CY - 1, 10 * S, 3 * S, Cross);
-		Box(CX + Gap, CY - 1, 10 * S, 3 * S, Cross);
-		Box(CX - 1, CY + Gap, 3 * S, 10 * S, Cross);
+		// aiming: a red dot in the sight; from the hip: the crosshair
+		if (Sim.Input.bAim && Man->Reload <= 0) Box(CX - 3 * S, CY - 3 * S, 6 * S, 6 * S, FLinearColor(1.f, 0.05f, 0.03f));
+		else
+		{
+			Box(CX - 1, CY - 1, 2, 2, Cross);
+			Box(CX - Gap - 10 * S, CY - 1, 10 * S, 3 * S, Cross);
+			Box(CX + Gap, CY - 1, 10 * S, 3 * S, Cross);
+			Box(CX - 1, CY + Gap, 3 * S, 10 * S, Cross);
+		}
 		Box(48 * S, H - 170 * S, 330 * S, 126 * S, Panel);
 		Text(Man->Name, 70 * S, H - 156 * S, White, 28);
 		Text(FString::FromInt(FMath::CeilToInt(Man->Health)), 356 * S, H - 156 * S, Man->Health < 40 ? Coral : White, 28, 2);

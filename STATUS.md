@@ -7,6 +7,21 @@ Rewrite this file at the end of every work session. Keep it under one page.
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
 
+## Polish run 2027-01-02 (from Nathan's playtest): done and committed
+
+- **Zombie sound:** new distance curve per sound; far ones are quiet and duller, silent past 22 to 32 m. Measured from
+  the game's own output (`sh Tools/audio-test.sh`): voice -33 dB at 2 m, -42 at 8, -55 at 16, -74 at 28, nothing at
+  40; left, right and behind come from the right side. New voice, bite and death sounds (`Tools/zombie-voices.py`).
+  Your own gun and reload are no longer placed out in the street. From above you hear the spot you are looking at.
+- **Gun:** the sight is see-through with a red dot, reload shows the magazine out and in (it used to drop off
+  screen), gloved hands on the grip and handguard, soldiers' rifles ride on the right hand (`sh Tools/gun-test.sh`).
+- **The dead now fall.** Death clips had root motion on, so the dead stood upright. Soldier walk fixed too.
+- **Cars and traffic lights** finished (`sh Tools/car-test.sh`). Balance, 100 games each: idle 0%, commander 44%,
+  player 89%; no stuck zombies; three `-dcbot` games won; key test passes.
+- **Only Nathan can judge:** how the new sounds actually sound (nobody has heard them), the feel of aim and reload,
+  and whether the hands, still simple shapes, are good enough.
+- A fresh copy also needs `sounds.py`, `retarget.py` and `fx.py` rerun.
+
 ## Now: a playable game in Unreal (2027-01-01)
 
 `play.bat` starts it. The list, what was checked and what is rough are at the end of `PLAYTHROUGH.md`. Next: Nathan plays it and says what is wrong.

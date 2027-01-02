@@ -30,7 +30,7 @@ unreal.AssetRegistryHelpers.get_asset_registry().scan_paths_synchronous(["/Game/
 RIFLE = "/Game/Characters/Mannequins/Anims/"
 SOLDIER = {
     "s_idle": (RIFLE + "Rifle/MF_Rifle_Idle_ADS", True), "s_walk": (RIFLE + "Rifle/Walk/MF_Rifle_Walk_Fwd", True),
-    "s_reload": (RIFLE + "Rifle/MM_Rifle_Reload", True), "s_death": (RIFLE + "Death/MM_Death_Back_01", False),
+    "s_reload": (RIFLE + "Rifle/MM_Rifle_Reload", True),
 }
 
 if lib.does_directory_exist(OUT):
@@ -78,6 +78,12 @@ def fit(label, clips, source_path, target_path):
         clip = unreal.load_asset(new)
         # no root lock: the hips are this skeleton's root, and locking them drops the body; the game holds it on the spot
         clip.set_editor_property("force_root_lock", False)
+        # a fall IS the hips moving; with root motion on, the game pins them and the dead stay standing
+        if not on_spot:
+            clip.set_editor_property("enable_root_motion", False)
+        # on the spot: hold the hips where this clip starts, not at the standing pose, or walking knees come up
+        else:
+            clip.set_editor_property("root_motion_root_lock", unreal.RootMotionRootLock.ANIM_FIRST_FRAME)
         lib.save_asset(new)
         unreal.log("RETARGET made %s %.2fs" % (new, clip.get_editor_property("sequence_length")))
 
@@ -85,6 +91,9 @@ def fit(label, clips, source_path, target_path):
 fit("Zombie", CLIPS, "/Game/InfectedNPCSampler/Characters/Mannequins/Meshes/SKM_Manny_Simple",
     "/Game/Casting/zombie/zombie/SkeletalMeshes/zombie_body")
 fit("Soldier", SOLDIER, RIFLE.replace("Anims/", "Meshes/SKM_Manny_Simple"),
+    "/Game/Casting/soldier/soldier/SkeletalMeshes/soldier_body")
+# the templates' death clip came out upright and sliding; the fall that works on the dead works on soldiers too
+fit("Fall", {"s_death": (INFECTED + "Death_Back", False)}, "/Game/InfectedNPCSampler/Characters/Mannequins/Meshes/SKM_Manny_Simple",
     "/Game/Casting/soldier/soldier/SkeletalMeshes/soldier_body")
 
 # simpler versions for far away, or a crowd costs too much to draw
