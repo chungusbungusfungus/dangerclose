@@ -246,6 +246,7 @@ void ADCGameMode::BeginPlay()
 	Flash->SetIntensity(0);
 	BuildStreet();
 	if (FParse::Param(FCommandLine::Get(), TEXT("dcauto"))) { AutoFight(); return; }
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcbot"))) Bot = MakeUnique<DC::FBot>(DC::ESkill::Player, 3);
 	Say(TEXT("Hold the intersection. WASD move, mouse aim, R reload, Tab commands from above."), 10);
 }
 
@@ -788,7 +789,7 @@ void ADCGameMode::Tick(float DeltaSeconds)
 	{
 		const DC::EPhase Before = Sim->Phase;
 		Accumulator = FMath::Min(Accumulator + DeltaSeconds, 0.2f);
-		while (Accumulator >= DC::Dt) { Accumulator -= DC::Dt; Sim->Step(); }
+		while (Accumulator >= DC::Dt) { Accumulator -= DC::Dt; if (Bot) Bot->Step(*Sim); Sim->Step(); }
 		if (Sim->Phase != Before)
 		{
 			if (Sim->Phase == DC::EPhase::ReadyToPush) Say(TEXT("Block clear. Press G to push the barriers out."), 60);
@@ -797,7 +798,18 @@ void ADCGameMode::Tick(float DeltaSeconds)
 		}
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("dcinput"))) InputTest();
+	for (const DC::FEvent& E : Sim->Events) { Booms += E.Type == DC::EEvent::Boom; Deaths += E.Type == DC::EEvent::ZombieDeath; }
 	Draw();
+	// three whole games through the real drawing, restarting as a player would
+	if (Bot && (Sim->Phase == DC::EPhase::Won || Sim->Phase == DC::EPhase::Lost))
+	{
+		UE_LOG(LogTemp, Display, TEXT("DCBOT game %d: %s at wave %d after %d s, %d soldiers left, %d zombies killed, %d bombs, %d bodies on screen"),
+			BotGames + 1, Sim->Phase == DC::EPhase::Won ? TEXT("won") : TEXT("lost"), Sim->Wave, int32(Sim->Time), Sim->SoldiersAlive(), Deaths, Booms, Bodies.Num());
+		if (++BotGames >= 3) { FPlatformMisc::RequestExit(false); Bot.Reset(); return; }
+		Booms = Deaths = 0;
+		Restart();
+		Bot = MakeUnique<DC::FBot>(DC::ESkill::Player, BotGames * 7);
+	}
 	RunEffects(bPaused ? 0.f : DeltaSeconds);
 	if (FlashTime <= 0) MuzzleGlow->SetActorHiddenInGame(true);
 	const float Now = GetWorld()->TimeSeconds;
@@ -843,26 +855,57 @@ void ADCGameMode::Restart()
 	Say(TEXT("Hold the intersection."), 6);
 }
 
-// A whole game with nobody at the controls, as fast as it will run: -dcauto
+// Many whole games played by computer, as fast as they will run: -dcauto [-games=N]
 void ADCGameMode::AutoFight()
 {
-	for (int32 Seed = 1; Seed <= 5; ++Seed)
+	int32 Games = 100;
+	const TCHAR* Line = FCommandLine::Get();
+	FParse::Value(Line, TEXT("games="), Games);
+	FParse::Value(Line, TEXT("base="), DC::Tune.Base);
+	FParse::Value(Line, TEXT("per="), DC::Tune.PerWave);
+	FParse::Value(Line, TEXT("count="), DC::Tune.Count);
+	FParse::Value(Line, TEXT("hp="), DC::Tune.Health);
+	FParse::Value(Line, TEXT("bite="), DC::Tune.Bite);
+	FParse::Value(Line, TEXT("runners="), DC::Tune.Runners);
+	FParse::Value(Line, TEXT("blast="), DC::Tune.Blast);
+	FParse::Value(Line, TEXT("cost="), DC::Tune.SoldierCost);
+	FParse::Value(Line, TEXT("squad="), DC::Tune.Squad);
+	FParse::Value(Line, TEXT("perkill="), DC::Tune.PerKill);
+	const TCHAR* Names[] = { TEXT("idle"), TEXT("commander"), TEXT("player") };
+	for (int32 Skill = 0; Skill < 3; ++Skill)
 	{
-		DC::FSim Game(Seed);
-		int32 Ticks = 0;
-		for (; Ticks < 30 * 900 && Game.Phase != DC::EPhase::Won && Game.Phase != DC::EPhase::Lost; ++Ticks)
+		int32 Won = 0, Lost = 0, Unfinished = 0, Left = 0, Seconds = 0, Stuck = 0, LostAt[8] = {};
+		for (int32 Seed = 1; Seed <= Games; ++Seed)
 		{
-			Game.Step();
-			Game.Events.Reset();
-			if (Game.Phase == DC::EPhase::ReadyToPush)
+			DC::FSim Game(Seed);
+			DC::FBot Tester(DC::ESkill(Skill), Seed);
+			// where each of the dead was, to catch any that stop getting anywhere
+			TMap<int32, TPair<FVector2D, int32>> Seen;
+			int32 Ticks = 0;
+			for (; Ticks < 30 * 900 && Game.Phase != DC::EPhase::Won && Game.Phase != DC::EPhase::Lost; ++Ticks)
 			{
-				Game.PushOut();
-				while (Game.BuySoldier(FVector2D(Game.SoldiersAlive() - 4, 1.5f))) {}
+				Tester.Step(Game);
+				Game.Step();
+				Game.Events.Reset();
+				if (Ticks % 600 == 0)
+					for (const DC::FZombie& Z : Game.Zombies)
+					{
+						if (Z.State == DC::EZState::Dead) continue;
+						const TPair<FVector2D, int32>* Was = Seen.Find(Z.Id);
+						if (Was && Z.State == DC::EZState::Walk && FVector2D::Distance(Was->Key, Z.Pos) < 1)
+						{
+							if (++Stuck <= 5) UE_LOG(LogTemp, Display, TEXT("DCSTUCK %s seed %d at %.1f,%.1f"), Names[Skill], Seed, Z.Pos.X, Z.Pos.Y);
+						}
+						Seen.Add(Z.Id, { Z.Pos, Ticks });
+					}
 			}
+			if (Game.Phase == DC::EPhase::Won) { ++Won; Left += Game.SoldiersAlive(); Seconds += Ticks / 30; }
+			else if (Game.Phase == DC::EPhase::Lost) { ++Lost; ++LostAt[FMath::Min(Game.Wave, 7)]; }
+			else ++Unfinished;
 		}
-		const TCHAR* End = Game.Phase == DC::EPhase::Won ? TEXT("won") : Game.Phase == DC::EPhase::Lost ? TEXT("lost") : TEXT("unfinished");
-		UE_LOG(LogTemp, Display, TEXT("DCAUTO seed %d: %s at wave %d after %d s, %d soldiers left, %d points"),
-			Seed, End, Game.Wave, Ticks / 30, Game.SoldiersAlive(), Game.Points);
+		UE_LOG(LogTemp, Display, TEXT("DCAUTO %-9s won %d%% lost %d unfinished %d stuck %d | wins: %.1f soldiers left, %d s | lost in wave 1-6: %d %d %d %d %d %d"),
+			Names[Skill], Won * 100 / Games, Lost, Unfinished, Stuck, Won ? float(Left) / Won : 0.f, Won ? Seconds / Won : 0,
+			LostAt[1], LostAt[2], LostAt[3], LostAt[4], LostAt[5], LostAt[6]);
 	}
 	FPlatformMisc::RequestExit(false);
 }
@@ -996,6 +1039,7 @@ void ADCPawn::Tick(float Delta)
 	if (!bStarted) { bStarted = true; EnterSoldier(Mode->Sim->Soldiers[0].Id); }
 	Hit = FMath::Max(0.f, Hit - Delta);
 	DC::FSim& Sim = *Mode->Sim;
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcbot"))) return;   // the computer has the controls
 
 	if (PC->WasInputKeyJustPressed(EKeys::Escape)) PC->ConsoleCommand(TEXT("quit"));
 	if (PC->WasInputKeyJustPressed(EKeys::P)) Mode->bPaused = !Mode->bPaused;
@@ -1126,7 +1170,7 @@ void ADCPawn::Overseer(float Delta)
 	if (bPoint && PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) Sim.Order(Selected, Point);
 	if (bPoint && PC->WasInputKeyJustPressed(EKeys::Q)) CallStrike(Point, 0);
 	if (bPoint && PC->WasInputKeyJustPressed(EKeys::B))
-		Mode->Say(Sim.BuySoldier(Point) ? TEXT("Soldier placed") : TEXT("Cannot: 300 points and open ground needed"), 2);
+		Mode->Say(Sim.BuySoldier(Point) ? TEXT("Soldier placed") : TEXT("Cannot: not enough points, a full squad, or no room"), 2);
 	if (bPoint && PC->WasInputKeyJustPressed(EKeys::V))
 		Mode->Say(Sim.BuySandbags(Point, Held(EKeys::LeftShift) > 0 ? 90 : 0) ? TEXT("Sandbags placed") : TEXT("Cannot: 60 points and open ground needed"), 2);
 	if (PC->WasInputKeyJustPressed(EKeys::Tab) || PC->WasInputKeyJustPressed(EKeys::E))
@@ -1197,8 +1241,9 @@ void ADCHUD::DrawHUD()
 			if (bPicked) Text(Man.Name, At.X, At.Y - 34 * S, White, 24, 1);
 		}
 		// what can be done from up here
+		const FString SoldierLabel = FString::Printf(TEXT("new soldier, %d"), DC::Tune.SoldierCost);
 		const TCHAR* Keys[][2] = { { TEXT("Click"), TEXT("pick a soldier") }, { TEXT("Right-click"), TEXT("move him") }, { TEXT("E"), TEXT("take him over") },
-			{ TEXT("Q"), TEXT("air strike") }, { TEXT("B"), TEXT("new soldier, 300") }, { TEXT("V"), TEXT("sandbags, 60") }, { TEXT("G"), TEXT("push out when clear") }, { TEXT("WASD, wheel"), TEXT("look around") } };
+			{ TEXT("Q"), TEXT("air strike") }, { TEXT("B"), *SoldierLabel }, { TEXT("V"), TEXT("sandbags, 60") }, { TEXT("G"), TEXT("push out when clear") }, { TEXT("WASD, wheel"), TEXT("look around") } };
 		float KY = H - (44 + 62 + 8 * 36) * S;
 		Box(W - 448 * S, KY, 400 * S, (62 + 8 * 36) * S, Panel);
 		Text(TEXT("Command"), W - 426 * S, KY + 14 * S, White, 31);

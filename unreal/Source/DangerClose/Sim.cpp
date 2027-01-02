@@ -2,6 +2,8 @@
 
 namespace DC
 {
+	FTune Tune;
+
 	// the district: one avenue running north with two cross streets
 	static constexpr float MinX = -30, MaxX = 90, MinY = -32, MaxY = 32;
 	static constexpr int32 NX = int32(MaxX - MinX), NY = int32(MaxY - MinY);
@@ -87,11 +89,11 @@ namespace DC
 		}
 	}
 
-	bool FSim::Walkable(FVector2D P, bool bDead) const
+	bool FSim::Walkable(FVector2D P, bool bDead, float Margin) const
 	{
 		if (P.X <= MinX + 0.5f || P.X >= MaxX - 0.5f || P.Y <= MinY + 0.5f || P.Y >= MaxY - 0.5f) return false;
 		for (const FBoxRec& B : Boxes)
-			if (!(bDead && B.Kind == EBox::Barrier) && P.X > B.MinX - 0.2f && P.X < B.MaxX + 0.2f && P.Y > B.MinY - 0.2f && P.Y < B.MaxY + 0.2f) return false;
+			if (!(bDead && B.Kind == EBox::Barrier) && P.X > B.MinX - Margin && P.X < B.MaxX + Margin && P.Y > B.MinY - Margin && P.Y < B.MaxY + Margin) return false;
 		return true;
 	}
 
@@ -154,7 +156,7 @@ namespace DC
 			{
 				if (N < 0 || Field[N] != MAX_uint16) continue;
 				// low cover does not stop the dead for ever: they claw round it
-				if (!Walkable(CellCentre(N), true)) continue;
+				if (!Walkable(CellCentre(N), true, BodyRadius + 0.04f)) continue;
 				Field[N] = Field[C] + 1;
 				Queue.Add(N);
 			}
@@ -171,6 +173,7 @@ namespace DC
 			{
 				const int32 A = X + DX, B = Y + DY;
 				if (A < 0 || B < 0 || A >= NX || B >= NY) continue;
+				if (DX && DY && (Field[A + Y * NX] == MAX_uint16 || Field[X + B * NX] == MAX_uint16)) continue;
 				if (Field[A + B * NX] < Best) { Best = Field[A + B * NX]; Out = CellCentre(A + B * NX); bFound = true; }
 			}
 		return bFound;
@@ -224,7 +227,7 @@ namespace DC
 		for (FZombie& Z : Zombies)
 		{
 			const float D = FVector2D::Distance(Z.Pos, At);
-			if (Z.State != EZState::Dead && D < 5.5f) Hurt(Z, 420 * (1 - D / 7), -1);
+			if (Z.State != EZState::Dead && D < 5.5f) Hurt(Z, Tune.Blast * (1 - D / 7), -1);
 		}
 		for (FSoldier& S : Soldiers)
 		{
@@ -259,7 +262,7 @@ namespace DC
 			bResting = false;
 			++Wave;
 			if (Wave % 2 == 0) ++Strikes;
-			ToSpawn = (12 + 10 * Wave) * (Phase == EPhase::HoldFirst ? 1.f : 1.25f);
+			ToSpawn = FMath::RoundToInt((Tune.Base + Tune.PerWave * Wave) * (Phase == EPhase::HoldFirst ? 1.f : 1.25f) * Tune.Count);
 			Events.Add({ EEvent::Wave, FVector::ZeroVector, FVector::ZeroVector, Wave });
 			for (FSoldier& S : Soldiers)
 				if (S.bAlive) { S.Reserve = 180; }
@@ -283,7 +286,8 @@ namespace DC
 		FZombie Z;
 		Z.Id = NextId++;
 		Z.Pos = End + (bAlongY ? FVector2D(Random.FRandRange(-5, 5), 0) : FVector2D(0, Random.FRandRange(-5, 5)));
-		Z.bRunner = Random.FRand() < FMath::Min(0.35f, 0.07f * Wave);
+		Z.bRunner = Random.FRand() < FMath::Min(0.45f, Tune.Runners * Wave);
+		Z.Health = Wave < 3 ? 135.f : Tune.Health;   // the first two waves go down easier
 		Z.Speed = Z.bRunner ? Random.FRandRange(2.6f, 3.3f) : Random.FRandRange(0.9f, 1.4f);
 		Z.Yaw = YawTo(-Z.Pos);
 		Zombies.Add(Z);
@@ -308,8 +312,8 @@ namespace DC
 	bool FSim::BuySoldier(FVector2D Where)
 	{
 		static const TCHAR* Names[] = { TEXT("Reed"), TEXT("Nowak"), TEXT("Imani"), TEXT("Park"), TEXT("Vale"), TEXT("Cole"), TEXT("Shaw"), TEXT("Ruiz") };
-		if (Points < SoldierCost || !Walkable(Where) || SoldiersAlive() >= 7) return false;
-		Points -= SoldierCost;
+		if (Points < Tune.SoldierCost || !Walkable(Where) || SoldiersAlive() >= Tune.Squad) return false;
+		Points -= Tune.SoldierCost;
 		AddSoldier(Names[Soldiers.Num() % 8], Where, 0);
 		return true;
 	}
@@ -343,7 +347,7 @@ namespace DC
 		if (Z.Health > 0) { Z.Stun = FMath::Max(Z.Stun, 0.18f); return; }
 		Z.State = EZState::Dead;
 		Z.StateTime = 0;
-		Points += 6;
+		Points += Tune.PerKill;
 		if (FSoldier* S = Find(By)) ++S->Kills;
 		Events.Add({ EEvent::ZombieDeath, FVector(Z.Pos.X, Z.Pos.Y, 1), FVector::ZeroVector, Z.Id });
 	}
@@ -496,7 +500,7 @@ namespace DC
 		{
 			// a committed dive: it goes where it was aimed, so stepping aside works
 			if (Z.StateTime < 0.55f) Walk(Z.Pos, Z.Pos + Dir(Z.Yaw), 3.6f, true);
-			if (!Z.bBit && D < 1.1f && Clear(Z.Pos, Prey->Pos, 1.2f)) { Z.bBit = true; HurtSoldier(*Prey, 24); }
+			if (!Z.bBit && D < 1.1f && Clear(Z.Pos, Prey->Pos, 1.2f)) { Z.bBit = true; HurtSoldier(*Prey, Tune.Bite * 1.5f); }
 			if (Z.StateTime > 1.1f) { Z.State = EZState::Walk; Z.StateTime = 0; Z.Cooldown = 1.5f; }
 			return;
 		}
@@ -506,7 +510,7 @@ namespace DC
 		{
 			Z.Yaw = YawTo(Prey->Pos - Z.Pos);
 			if (Z.State != EZState::Attack) { Z.State = EZState::Attack; Z.StateTime = 0; Z.bBit = false; }
-			if (!Z.bBit && Z.StateTime > 0.45f) { Z.bBit = true; HurtSoldier(*Prey, Reach > 1.2f ? 5 : 16); }
+			if (!Z.bBit && Z.StateTime > 0.45f) { Z.bBit = true; HurtSoldier(*Prey, Reach > 1.2f ? Tune.Bite * 0.35f : Tune.Bite); }
 			if (Z.StateTime > 1.3f) { Z.StateTime = 0; Z.bBit = false; }
 			return;
 		}
@@ -517,8 +521,18 @@ namespace DC
 			Z.Yaw = YawTo(Prey->Pos - Z.Pos);
 			return;
 		}
+		// one that has hardly moved in two seconds steps off sideways and tries again
+		if ((Z.MarkTime += Dt) > 2)
+		{
+			if (FVector2D::Distance(Z.Pos, Z.Mark) < 0.4f) { Z.Detour = 0.9f; Z.Yaw = Random.FRandRange(-180.f, 180.f); }
+			Z.Mark = Z.Pos; Z.MarkTime = 0;
+		}
+		if (Z.Detour > 0) { Z.Detour -= Dt; Walk(Z.Pos, Z.Pos + Dir(Z.Yaw), Z.Speed, true); return; }
 		FVector2D Goal = Prey->Pos;
-		if (!(D < 10 && Clear(Z.Pos, Prey->Pos, 0.5f)) && !Downhill(Z.Pos, Goal)) return;
+		// straight at them only when the whole width of a body has a clear way
+		const FVector2D Wide = (Prey->Pos - Z.Pos).GetSafeNormal().GetRotated(90) * BodyRadius;
+		const bool bStraight = D < 10 && Clear(Z.Pos + Wide, Prey->Pos + Wide, 0.5f) && Clear(Z.Pos - Wide, Prey->Pos - Wide, 0.5f);
+		if (!bStraight && !Downhill(Z.Pos, Goal)) return;
 		Z.Yaw = YawTo(Goal - Z.Pos);
 		Walk(Z.Pos, Goal, Z.Speed, true);
 	}

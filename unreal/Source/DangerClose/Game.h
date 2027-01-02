@@ -4,7 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/HUD.h"
-#include "Sim.h"
+#include "Bot.h"
 #include "Game.generated.h"
 
 class UCameraComponent;
@@ -72,6 +72,8 @@ private:
 	void Explode(const FVector& At);
 	void RunEffects(float Delta);
 	void InputTest();
+	TUniquePtr<DC::FBot> Bot;   // -dcbot: a computer plays the real game
+	int32 BotGames = 0, Booms = 0, Deaths = 0;
 	float TestTime = 0, TestYaw = 0;
 	FVector2D TestPos;
 	AActor* Glow(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, const TCHAR* Mesh);

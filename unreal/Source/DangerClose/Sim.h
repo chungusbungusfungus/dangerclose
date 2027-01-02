@@ -26,14 +26,24 @@ namespace DC
 	enum class EZState : uint8 { Walk, Lunge, Attack, Dead };
 	struct FZombie
 	{
-		int32 Id; FVector2D Pos; float Yaw = 0, Health = 135, Speed = 1.1f; EZState State = EZState::Walk;
+		int32 Id; FVector2D Pos; float Yaw = 0, Health = 0, Speed = 1.1f; EZState State = EZState::Walk;
 		float StateTime = 0, Cooldown = 0, Stun = 0; bool bRunner = false, bBit = false;
+		FVector2D Mark = FVector2D::ZeroVector; float MarkTime = 0, Detour = 0;   // to shake loose one that snags
 	};
 
 	enum class EEvent : uint8 { Shot, Bite, ZombieDeath, SoldierDeath, ZombieGroan, Melee, Reload, Wave, Boom };
 
 	struct FStrike { FVector2D Where; float Yaw = 0, Timer = 0; int32 Left = 0; };
 	struct FEvent { EEvent Type; FVector From, To; int32 Id = -1; bool bPlayer = false; };
+
+	/** How hard it is. Tests override these from the command line. */
+	struct FTune
+	{
+		float Count = 1.2f, Health = 170, Bite = 18, Runners = 0.07f, Blast = 420;
+		int32 Base = 6, PerWave = 10;
+		int32 SoldierCost = 400, Squad = 7, PerKill = 6;
+	};
+	extern FTune Tune;
 
 	struct FInput { FVector2D Move = FVector2D::ZeroVector; bool bRun = false, bAim = false, bFire = false; float Yaw = 0, Pitch = 0; };
 
@@ -66,11 +76,12 @@ namespace DC
 		bool PushOut();                            // move the barriers; only when the block is clear
 		bool BuySoldier(FVector2D Where);          // 150 points
 		bool BuySandbags(FVector2D Where, float Yaw); // 60 points
-		bool Walkable(FVector2D P, bool bDead = false) const;   // the dead clamber over barriers
+		bool Clear(FVector2D A, FVector2D B, float Height) const;  // nothing taller than Height between
+		bool Walkable(FVector2D P, bool bDead = false, float Margin = 0.2f) const;   // the dead clamber over barriers
 		bool CallStrike(FVector2D Where, float Yaw);             // five bombs in a line; they hurt anyone
 		void Horde(int32 Count);                                 // for measuring only
 
-		static constexpr int32 SoldierCost = 300, SandbagCost = 60, LastWaveFirst = 3, LastWaveSecond = 6;
+		static constexpr int32 SandbagCost = 60, LastWaveFirst = 3, LastWaveSecond = 6;
 
 	private:
 		FRandomStream Random;
@@ -90,7 +101,6 @@ namespace DC
 		void BuildField();
 		bool Downhill(FVector2D From, FVector2D& Out) const;
 		void PushFromBoxes(FVector2D& P, float Radius, bool bDead = false) const;
-		bool Clear(FVector2D A, FVector2D B, float Height) const;  // nothing taller than Height between
 		void Walk(FVector2D& P, FVector2D To, float Speed, bool bDead = false) const;
 		void Fire(FSoldier& S);
 		void FindPath(FVector2D From, FVector2D To, TArray<FVector2D>& Out) const;

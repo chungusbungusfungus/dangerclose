@@ -29,3 +29,13 @@ move on. Ask Nathan (with a phone push) only for installs, licences, money or so
 - Checked by script: `sh Tools/test.sh` (from `unreal/`) plays five games with nobody at the controls and presses the keys; `sh Tools/shot.sh -dchorde` takes pictures with 60 zombies and an air strike (16 to 17 ms a frame at 1920x1080).
 - NOT checked: a person playing it, and sound by ear.
 - Rough: explosions and smoke are simple shapes; soldiers do not turn their bodies to aim up or down; one zombie model; whether the difficulty is right needs a real player.
+
+## Balance (2027-01-01, 200 computer games each)
+
+| Who is playing | Wins | Where it loses |
+| --- | --- | --- |
+| Nobody (only pushes the barriers out) | 0% | wave 3 |
+| Commands from above: buys soldiers, calls strikes | 40% | mostly wave 3, then 5 and 6 |
+| Commands and also fights as a soldier | 82% | mostly wave 6 |
+
+Run again with `sh Tools/balance.sh` from `unreal/` (settings can be overridden, see the script). `-dcbot` plays three whole games inside the real game. A computer is not a person: expect to adjust after real play. Fixed on the way: zombies snagged on sandbag corners, so a wave could never end.
