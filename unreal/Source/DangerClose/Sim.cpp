@@ -176,6 +176,74 @@ namespace DC
 		return bFound;
 	}
 
+	void FSim::FindPath(FVector2D From, FVector2D To, TArray<FVector2D>& Out) const
+	{
+		Out.Reset();
+		if (Clear(From, To, 0.5f)) return;   // nothing in the way
+		TArray<uint16> Steps;
+		Steps.Init(MAX_uint16, NX * NY);
+		TArray<int32> Queue = { CellOf(To) };
+		Steps[Queue[0]] = 0;
+		const int32 Start = CellOf(From);
+		for (int32 Head = 0; Head < Queue.Num() && Steps[Start] == MAX_uint16; ++Head)
+		{
+			const int32 C = Queue[Head], X = C % NX, Y = C / NX;
+			const int32 Next[4] = { X > 0 ? C - 1 : -1, X < NX - 1 ? C + 1 : -1, Y > 0 ? C - NX : -1, Y < NY - 1 ? C + NX : -1 };
+			for (int32 N : Next)
+				if (N >= 0 && Steps[N] == MAX_uint16 && (N == Start || Walkable(CellCentre(N)))) { Steps[N] = Steps[C] + 1; Queue.Add(N); }
+		}
+		for (int32 C = Start; Steps[C] != MAX_uint16 && Steps[C] > 0;)
+		{
+			const int32 X = C % NX, Y = C / NX;
+			const int32 Next[4] = { X > 0 ? C - 1 : C, X < NX - 1 ? C + 1 : C, Y > 0 ? C - NX : C, Y < NY - 1 ? C + NX : C };
+			int32 Best = C;
+			for (int32 N : Next) if (Steps[N] < Steps[Best]) Best = N;
+			if (Best == C) break;
+			C = Best;
+			Out.Add(CellCentre(C));
+		}
+		if (Out.Num()) Out.Last() = To;
+	}
+
+	// --- the air strike ---
+
+	bool FSim::CallStrike(FVector2D Where, float Yaw)
+	{
+		if (Strikes <= 0 || Strike.Left > 0) return false;
+		--Strikes;
+		Strike = { Where, Yaw, 3.f, 5 };
+		return true;
+	}
+
+	void FSim::RunStrike()
+	{
+		if (Strike.Left <= 0 || (Strike.Timer -= Dt) > 0) return;
+		const FVector2D At = Strike.Where + Dir(Strike.Yaw) * ((3 - Strike.Left) * 4.f);
+		Strike.Timer = 0.18f;
+		--Strike.Left;
+		for (FZombie& Z : Zombies)
+		{
+			const float D = FVector2D::Distance(Z.Pos, At);
+			if (Z.State != EZState::Dead && D < 5.5f) Hurt(Z, 420 * (1 - D / 7), -1);
+		}
+		for (FSoldier& S : Soldiers)
+		{
+			const float D = FVector2D::Distance(S.Pos, At);
+			if (S.bAlive && D < 5 && Clear(At, S.Pos, 2)) HurtSoldier(S, 110 * (1 - D / 6));
+		}
+		Events.Add({ EEvent::Boom, FVector(At.X, At.Y, 0), FVector::ZeroVector });
+	}
+
+	void FSim::Horde(int32 Count)
+	{
+		ToSpawn = 0;
+		for (int32 I = 0; I < Count; ++I)
+		{
+			Spawn();
+			Zombies.Last().Pos = FVector2D(Random.FRandRange(8.f, 24.f), Random.FRandRange(-6.f, 6.f));
+		}
+	}
+
 	// --- waves ---
 
 	void FSim::RunWaves()
@@ -190,14 +258,15 @@ namespace DC
 			if (Time < NextTime) return;
 			bResting = false;
 			++Wave;
-			ToSpawn = 8 + 7 * Wave;
+			if (Wave % 2 == 0) ++Strikes;
+			ToSpawn = (12 + 10 * Wave) * (Phase == EPhase::HoldFirst ? 1.f : 1.25f);
 			Events.Add({ EEvent::Wave, FVector::ZeroVector, FVector::ZeroVector, Wave });
 			for (FSoldier& S : Soldiers)
 				if (S.bAlive) { S.Reserve = 180; }
 		}
 		if (ToSpawn && Time >= NextTime && Alive() < 45)
 		{
-			NextTime = Time + FMath::Max(0.2f, 1.f - Wave * 0.13f);
+			NextTime = Time + FMath::Max(0.2f, 1.0f - Wave * 0.13f);
 			--ToSpawn;
 			Spawn();
 		}
@@ -229,6 +298,7 @@ namespace DC
 		bBoxesChanged = true;
 		Phase = EPhase::HoldSecond;
 		Points += 150;
+		++Strikes;
 		NextTime = Time + 20;
 		bResting = true;
 		FieldAge = 99;
@@ -238,7 +308,7 @@ namespace DC
 	bool FSim::BuySoldier(FVector2D Where)
 	{
 		static const TCHAR* Names[] = { TEXT("Reed"), TEXT("Nowak"), TEXT("Imani"), TEXT("Park"), TEXT("Vale"), TEXT("Cole"), TEXT("Shaw"), TEXT("Ruiz") };
-		if (Points < SoldierCost || !Walkable(Where) || SoldiersAlive() >= 10) return false;
+		if (Points < SoldierCost || !Walkable(Where) || SoldiersAlive() >= 7) return false;
 		Points -= SoldierCost;
 		AddSoldier(Names[Soldiers.Num() % 8], Where, 0);
 		return true;
@@ -273,7 +343,7 @@ namespace DC
 		if (Z.Health > 0) { Z.Stun = FMath::Max(Z.Stun, 0.18f); return; }
 		Z.State = EZState::Dead;
 		Z.StateTime = 0;
-		Points += 10;
+		Points += 6;
 		if (FSoldier* S = Find(By)) ++S->Kills;
 		Events.Add({ EEvent::ZombieDeath, FVector(Z.Pos.X, Z.Pos.Y, 1), FVector::ZeroVector, Z.Id });
 	}
@@ -349,6 +419,7 @@ namespace DC
 	void FSim::StepSoldier(FSoldier& S)
 	{
 		S.Cooldown -= Dt; S.Melee -= Dt; S.SinceHurt += Dt;
+		const FVector2D Was = S.Pos;
 		if (S.Reload > 0 && (S.Reload -= Dt) <= 0)
 		{
 			const int32 Take = FMath::Min(30 - S.Mag, S.Reserve);
@@ -366,11 +437,18 @@ namespace DC
 				Walk(S.Pos, S.Pos + Way.GetSafeNormal(), Speed);
 			}
 			if (Input.bFire) Fire(S);
+			S.bMoving = FVector2D::DistSquared(Was, S.Pos) > 1e-5;
 			return;
 		}
 
 		const bool bArrived = FVector2D::Distance(S.Pos, S.Post) < 0.3f;
-		if (!bArrived) Walk(S.Pos, S.Post, 2.8f);
+		if (!bArrived)
+		{
+			if (S.PathFor != S.Post) { S.PathFor = S.Post; FindPath(S.Pos, S.Post, S.Path); }
+			while (S.Path.Num() && FVector2D::Distance(S.Pos, S.Path[0]) < 0.45f) S.Path.RemoveAt(0);
+			Walk(S.Pos, S.Path.Num() ? S.Path[0] : S.Post, 2.8f);
+		}
+		S.bMoving = FVector2D::DistSquared(Was, S.Pos) > 1e-5;
 		FZombie* Near = nullptr;
 		double NearD = 26;
 		for (FZombie& Z : Zombies)
@@ -418,7 +496,7 @@ namespace DC
 		{
 			// a committed dive: it goes where it was aimed, so stepping aside works
 			if (Z.StateTime < 0.55f) Walk(Z.Pos, Z.Pos + Dir(Z.Yaw), 3.6f, true);
-			if (!Z.bBit && D < 1.1f && Clear(Z.Pos, Prey->Pos, 1.2f)) { Z.bBit = true; HurtSoldier(*Prey, 18); }
+			if (!Z.bBit && D < 1.1f && Clear(Z.Pos, Prey->Pos, 1.2f)) { Z.bBit = true; HurtSoldier(*Prey, 24); }
 			if (Z.StateTime > 1.1f) { Z.State = EZState::Walk; Z.StateTime = 0; Z.Cooldown = 1.5f; }
 			return;
 		}
@@ -428,7 +506,7 @@ namespace DC
 		{
 			Z.Yaw = YawTo(Prey->Pos - Z.Pos);
 			if (Z.State != EZState::Attack) { Z.State = EZState::Attack; Z.StateTime = 0; Z.bBit = false; }
-			if (!Z.bBit && Z.StateTime > 0.45f) { Z.bBit = true; HurtSoldier(*Prey, Reach > 1.2f ? 5 : 12); }
+			if (!Z.bBit && Z.StateTime > 0.45f) { Z.bBit = true; HurtSoldier(*Prey, Reach > 1.2f ? 5 : 16); }
 			if (Z.StateTime > 1.3f) { Z.StateTime = 0; Z.bBit = false; }
 			return;
 		}
@@ -478,6 +556,7 @@ namespace DC
 			if (S.bAlive) StepSoldier(S);
 		for (FZombie& Z : Zombies) StepZombie(Z);
 		Separate();
+		RunStrike();
 		// only a few of them are heard at any moment
 		if ((GroanTime -= Dt) <= 0 && Alive())
 		{

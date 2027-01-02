@@ -12,7 +12,7 @@ namespace DCArt
 
 	void Scan()
 	{
-		Registry().ScanPathsSynchronous({ TEXT("/Game/Street"), TEXT("/Game/Casting"), TEXT("/Game/Anim"), TEXT("/Game/Audio") });
+		Registry().ScanPathsSynchronous({ TEXT("/Game/Street"), TEXT("/Game/Casting"), TEXT("/Game/Anim"), TEXT("/Game/Audio"), TEXT("/Game/Characters") });
 	}
 
 	template <class T> static TArray<T*> Load(const FString& Folder)

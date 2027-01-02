@@ -24,8 +24,8 @@ move on. Ask Nathan (with a phone push) only for installs, licences, money or so
 
 ## Done 2027-01-01, and what is still rough
 
-- Play: `play.bat` at the repo root. Escape quits.
+- Play: `play.bat` at the repo root. Escape quits. Q calls an air strike; [ and ] change mouse speed.
 - On a fresh copy of the repo: `casting.ps1` and `street.ps1`, then `sounds.py` and `retarget.py` (see their first lines), then `unreal/Tools/build.ps1`.
-- Checked: compiles; five hands-off games (`-dcauto`) are won in about 6 minutes; two in-game pictures (`sh Tools/shot.sh`) match the mock-ups closely; 14 to 17 ms a frame at 1920x1080 in wave 1.
-- NOT checked: a person on keyboard and mouse, sound by ear, frame rate with a full horde.
-- Rough: soldiers are the kit soldier in one firing pose and slide when they move (the green MetaHuman has no rifle animations); no smoke, explosions or radio strikes; the hands-off game never loses, so difficulty needs a real player.
+- Checked by script: `sh Tools/test.sh` (from `unreal/`) plays five games with nobody at the controls and presses the keys; `sh Tools/shot.sh -dchorde` takes pictures with 60 zombies and an air strike (16 to 17 ms a frame at 1920x1080).
+- NOT checked: a person playing it, and sound by ear.
+- Rough: explosions and smoke are simple shapes; soldiers do not turn their bodies to aim up or down; one zombie model; whether the difficulty is right needs a real player.

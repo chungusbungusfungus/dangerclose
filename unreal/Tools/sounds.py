@@ -8,7 +8,8 @@ import unreal
 
 repo = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_dir()), "..")
 tasks = []
-for path in sorted(glob.glob(os.path.join(repo, "public", "assets", "audio", "*.mp3"))):
+audio = os.path.join(repo, "public", "assets", "audio")
+for path in sorted(glob.glob(os.path.join(audio, "*.mp3")) + glob.glob(os.path.join(audio, "*.wav"))):
     task = unreal.AssetImportTask()
     task.filename = os.path.abspath(path)
     task.destination_path = "/Game/Audio"

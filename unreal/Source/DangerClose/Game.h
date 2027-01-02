@@ -22,6 +22,7 @@ public:
 	ADCBody();
 	void Dress(bool bSoldier, int32 Id);
 	void Show(const FVector2D& Pos, float Yaw, DC::EZState State, float StateTime, bool bAlive, float Speed = 1);
+	void ShowSoldier(const DC::FSoldier& S);
 	void SetHidden(bool bHide) { SetActorHiddenInGame(bHide); }
 private:
 	UPROPERTY() USceneComponent* Hips;
@@ -30,7 +31,9 @@ private:
 	UPROPERTY() USkeletalMeshComponent* Skin;
 	UPROPERTY() UAnimSequence* Playing;
 	int32 Number = 0;
+	UPROPERTY() USceneComponent* Weapon;
 	void Play(const TCHAR* Clip, bool bLoop, float Rate);
+	void Hold(bool bFalling);
 };
 
 UCLASS()
@@ -50,6 +53,7 @@ public:
 	void Say(const FString& Text, float Seconds = 4) { Message = Text; MessageTime = Seconds; }
 	void Restart();
 	void PlaySoundAt(const TCHAR* Name, const FVector& Where, float Volume);
+	float Shake = 0;
 
 private:
 	UPROPERTY() TMap<int32, ADCBody*> Bodies;
@@ -61,6 +65,15 @@ private:
 	UPROPERTY() TArray<UPointLightComponent*> FireLights;
 	UPROPERTY() AActor* MuzzleGlow;
 	void Burn(const FVector& At, float Size);
+	struct FPuff { TWeakObjectPtr<AActor> Actor; FVector Velocity; float Age = 0, Life = 1, From = 1, To = 1, Gravity = 0; };
+	TArray<FPuff> Puffs;
+	struct FFlash { TWeakObjectPtr<UPointLightComponent> Light; float Age = 0; };
+	TArray<FFlash> Flashes;
+	void Explode(const FVector& At);
+	void RunEffects(float Delta);
+	void InputTest();
+	float TestTime = 0, TestYaw = 0;
+	FVector2D TestPos;
 	AActor* Glow(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, const TCHAR* Mesh);
 	float Accumulator = 0, FlashTime = 0, ShotTime = 0;
 	int32 Shots = 0;
@@ -91,6 +104,8 @@ private:
 	FVector2D Look = FVector2D(-4, 0);
 	float Zoom = 52, Kick = 0, ViewYaw = 0, ViewPitch = 0, Bob = 0, LastClick = -10;
 	bool bStarted = false, bRealRifle = false;
+	float Sensitivity = 2.2f;
+	void CallStrike(const FVector2D& Where, float Yaw);
 	bool CursorOnGround(FVector2D& Out) const;
 	void FirstPerson(float Dt);
 	void Overseer(float Dt);
