@@ -1,8 +1,10 @@
 #include "Game.h"
 #include "Arms.h"
+#include "Ragdoll.h"
 #include "Components/PoseableMeshComponent.h"
 #include "Components/BoxComponent.h"
-#include "PhysicsEngine/PhysicsAsset.h"
+#include "Components/DecalComponent.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Art.h"
 #include "Props.h"
 #include "Animation/AnimSequence.h"
@@ -216,20 +218,35 @@ void ADCBody::Fall()
 			Posed->SetVisibility(false);
 			Skin->SetVisibility(true);
 		}
-		// the shapes made from the clothes cover the limbs; the bare body's are only head and hands
-		const TCHAR* Shapes = bIsSoldier ? TEXT("/Game/Casting/soldier/soldier/SkeletalMeshes/soldier_uniform_PhysicsAsset.soldier_uniform_PhysicsAsset")
-			: TEXT("/Game/Casting/zombie/zombie/SkeletalMeshes/zombie_clothes_PhysicsAsset.zombie_clothes_PhysicsAsset");
-		if (UPhysicsAsset* Limbs = LoadObject<UPhysicsAsset>(nullptr, Shapes, nullptr, LOAD_Quiet | LOAD_NoWarn)) Skin->SetPhysicsAsset(Limbs, true);
+		Skin->SetPhysicsAsset(DCRagdoll(Skin->GetSkeletalMeshAsset()), true);
 		Skin->SetCollisionProfileName(TEXT("Ragdoll"));
 		Skin->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		Skin->SetAllBodiesSimulatePhysics(true);
 		Skin->WakeAllRigidBodies();
 		// knocked back and a little to one side, no two alike
-		const FVector Push = GetActorQuat().RotateVector(FVector(-170 - Number * 37 % 130, Number * 53 % 160 - 80, 30));
+		const FVector Push = GetActorQuat().RotateVector(FVector(-230 - Number * 37 % 150, Number * 53 % 200 - 100, 60));
 		Skin->SetPhysicsLinearVelocity(Push * 0.35f, false);
 		Skin->SetPhysicsLinearVelocity(Push, true, TEXT("mixamorig_Spine2"));
 	}
-	else if (!bStill && Now - FellAt > 3)
+	// then it bleeds: a pool that soaks out from under the hips for a few seconds
+	if (!Blood && Now - FellAt > 1.2f)
+		if (UMaterialInterface* Red = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/FX/M_DCBlood.M_DCBlood"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			Blood = NewObject<UDecalComponent>(this);
+			Blood->SetDecalMaterial(Red);
+			Blood->DecalSize = FVector(10, 100, 100);
+			Blood->SetupAttachment(RootComponent);
+			Blood->RegisterComponent();
+			FVector At = Skin->GetSocketLocation(TEXT("mixamorig_Spine1"));
+			At.Z = 1;
+			Blood->SetWorldLocationAndRotation(At, FRotator(-90, Number * 71 % 360, 0));
+		}
+	if (Blood && Now - FellAt < 8)
+	{
+		const float Size = (0.3f + 0.7f * FMath::Min(1.f, (Now - FellAt - 1.2f) / 5)) * (0.75f + Number * 29 % 50 / 100.f);
+		Blood->SetWorldScale3D(FVector(1, Size, Size));
+	}
+	if (!bStill && Now - FellAt > 3)
 	{
 		bStill = true;
 		Skin->SetComponentTickEnabled(false);

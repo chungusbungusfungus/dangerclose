@@ -39,6 +39,7 @@ private:
 	FVector MagazineHome;
 	float FellAt = -1;
 	bool bStill = false;
+	UPROPERTY() class UDecalComponent* Blood = nullptr;
 	void Fall();
 	void Play(const TCHAR* Clip, bool bLoop, float Rate);
 	void Hold(bool bFalling);

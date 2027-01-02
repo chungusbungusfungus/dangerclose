@@ -88,3 +88,23 @@ mel.connect_material_property(node(glass, unreal.MaterialExpressionConstant, r=0
 mel.recompile_material(glass)
 lib.save_asset(OUT + "/M_DCGlass")
 unreal.log("FX made glass")
+
+# a pool of blood that soaks out under a body: ragged at the edge, no two alike (it reads the ground's position)
+blood = material("M_DCBlood")
+blood.set_editor_property("material_domain", unreal.MaterialDomain.MD_DEFERRED_DECAL)
+blood.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+blood.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+uv = node(blood, unreal.MaterialExpressionTextureCoordinate)
+where = node(blood, unreal.MaterialExpressionWorldPosition)
+shape = custom(blood, "float2 p = UV * 2 - 1; float a = atan2(p.y, p.x);"
+               "float edge = 0.62 + 0.16 * sin(a * 3 + W.x * 0.031) + 0.09 * sin(a * 7 + W.y * 0.047) + 0.07 * sin(W.x * 0.21) * sin(W.y * 0.19);"
+               ""
+               "return 0.92 * saturate((edge - length(p)) * 9);",
+               [("UV", uv), ("W", where)], unreal.CustomMaterialOutputType.CMOT_FLOAT1)
+mel.connect_material_property(node(blood, unreal.MaterialExpressionConstant3Vector, constant=unreal.LinearColor(0.016, 0.0006, 0.0004, 1)),
+                              "", unreal.MaterialProperty.MP_BASE_COLOR)
+mel.connect_material_property(node(blood, unreal.MaterialExpressionConstant, r=0.12), "", unreal.MaterialProperty.MP_ROUGHNESS)
+mel.connect_material_property(shape, "", unreal.MaterialProperty.MP_OPACITY)
+mel.recompile_material(blood)
+lib.save_asset(OUT + "/M_DCBlood")
+unreal.log("FX made blood")
