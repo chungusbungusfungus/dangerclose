@@ -39,28 +39,29 @@ def read(path):
     return w, h, bpp, rows
 
 
-out, cols, shrink, paths = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
-cells = []
-for p in paths:
-    w, h, bpp, rows = read(p)
-    cells.append([bytes(v for x in range(0, w - w % shrink, shrink) for v in rows[y][x * bpp:x * bpp + 3])
-                  for y in range(0, h - h % shrink, shrink)])
-cw, ch = len(cells[0][0]), len(cells[0])
-lines = (len(cells) + cols - 1) // cols
-body = b''
-for line in range(lines):
-    row = cells[line * cols:(line + 1) * cols]
-    for y in range(ch):
-        body += b'\0' + b''.join(c[y] + b'\xff' * 6 for c in row) + bytes((cw + 6) * (cols - len(row)))
-    if line < lines - 1:
-        body += (b'\0' + b'\xff' * ((cw + 6) * cols)) * 2
-
-
 def chunk(kind, data):
     return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
 
 
-W, H = (cw + 6) * cols // 3, lines * ch + (lines - 1) * 2
-open(out, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0))
-                      + chunk(b'IDAT', zlib.compress(body)) + chunk(b'IEND', b''))
-print(out, W, H)
+if __name__ == '__main__':
+    out, cols, shrink, paths = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
+    cells = []
+    for p in paths:
+        w, h, bpp, rows = read(p)
+        cells.append([bytes(v for x in range(0, w - w % shrink, shrink) for v in rows[y][x * bpp:x * bpp + 3])
+                      for y in range(0, h - h % shrink, shrink)])
+    cw, ch = len(cells[0][0]), len(cells[0])
+    lines = (len(cells) + cols - 1) // cols
+    body = b''
+    for line in range(lines):
+        row = cells[line * cols:(line + 1) * cols]
+        for y in range(ch):
+            body += b'\0' + b''.join(c[y] + b'\xff' * 6 for c in row) + bytes((cw + 6) * (cols - len(row)))
+        if line < lines - 1:
+            body += (b'\0' + b'\xff' * ((cw + 6) * cols)) * 2
+
+
+    W, H = (cw + 6) * cols // 3, lines * ch + (lines - 1) * 2
+    open(out, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 2, 0, 0, 0))
+                          + chunk(b'IDAT', zlib.compress(body)) + chunk(b'IEND', b''))
+    print(out, W, H)

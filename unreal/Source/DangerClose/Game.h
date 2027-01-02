@@ -25,6 +25,7 @@ public:
 	void ShowSoldier(const DC::FSoldier& S);
 	void SetHidden(bool bHide) { SetActorHiddenInGame(bHide); }
 private:
+	friend class ADCGameMode;
 	UPROPERTY() USceneComponent* Hips;
 	UPROPERTY() TArray<UStaticMeshComponent*> Parts;
 	bool bIsSoldier = false;
@@ -32,6 +33,13 @@ private:
 	UPROPERTY() UAnimSequence* Playing;
 	int32 Number = 0;
 	UPROPERTY() USceneComponent* Weapon;
+	UPROPERTY() class UPoseableMeshComponent* Posed = nullptr;
+	UPROPERTY() TArray<USkeletalMeshComponent*> Pieces;
+	UPROPERTY() UStaticMeshComponent* Magazine = nullptr;
+	FVector MagazineHome;
+	float FellAt = -1;
+	bool bStill = false;
+	void Fall();
 	void Play(const TCHAR* Clip, bool bLoop, float Rate);
 	void Hold(bool bFalling);
 };
@@ -78,6 +86,7 @@ private:
 	void RunEffects(float Delta);
 	void InputTest();
 	void GunTest();
+	void PoseTest();
 	void CarTest();
 	UPROPERTY() class ACameraActor* TestEye = nullptr;
 	void AudioTest(float Delta);
@@ -121,7 +130,11 @@ private:
 	bool CursorOnGround(FVector2D& Out) const;
 	void FirstPerson(float Dt);
 	void PoseGun(float Dt, bool bAim, float ReloadDone);
-	UPROPERTY() USceneComponent* LeftArm = nullptr;
+	UPROPERTY() USkeletalMeshComponent* Driver = nullptr;
+	UPROPERTY() class UPoseableMeshComponent* Arms = nullptr;
+	UPROPERTY() TArray<USkeletalMeshComponent*> Sleeves;
+	void Dress();
+	void ShowArms(bool bShow);
 	UPROPERTY() UStaticMeshComponent* Magazine = nullptr;
 	UPROPERTY() UStaticMeshComponent* Bolt = nullptr;
 	FVector MagazineHome, BoltHome, Sight = FVector(36, 0, 12), GunAt = FVector(4, 14, -17);

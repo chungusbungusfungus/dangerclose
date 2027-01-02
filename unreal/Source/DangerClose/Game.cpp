@@ -1,4 +1,8 @@
 #include "Game.h"
+#include "Arms.h"
+#include "Components/PoseableMeshComponent.h"
+#include "Components/BoxComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "Art.h"
 #include "Props.h"
 #include "Animation/AnimSequence.h"
@@ -84,6 +88,7 @@ void ADCBody::Dress(bool bSoldier, int32 Id)
 			const FString Part = Mesh->GetName();
 			if (Mesh == Body || (Part.StartsWith(TEXT("zombie")) && (Part.Contains(TEXT("cornea")) || Part.Contains(TEXT("lash")) || Part.Contains(TEXT("tongue")) || Part.Contains(TEXT("teeth"))))) continue;
 			USkeletalMeshComponent* Piece = Wear(Mesh, Skin);
+			Pieces.Add(Piece);
 			Piece->SetLeaderPoseComponent(Skin);
 			Piece->SetCastShadow(Part.Contains(TEXT("clothes")) || Part.Contains(TEXT("uniform")) || Part.Contains(TEXT("kit")));
 		}
@@ -92,6 +97,15 @@ void ADCBody::Dress(bool bSoldier, int32 Id)
 	if (bSoldier && LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Anim/s_walk.s_walk"), nullptr, LOAD_Quiet | LOAD_NoWarn)
 		&& Person(TEXT("/Game/Casting/soldier/soldier/SkeletalMeshes"), TEXT("soldier_body")))
 	{
+		// the clip moves a hidden man; the one seen is a copy of him with his arms put on the rifle
+		Posed = NewObject<UPoseableMeshComponent>(this);
+		Posed->SetSkinnedAssetAndUpdate(Skin->GetSkeletalMeshAsset());
+		Posed->SetupAttachment(Skin);
+		Posed->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Posed->RegisterComponent();
+		for (USkeletalMeshComponent* Piece : Pieces) Piece->SetLeaderPoseComponent(Posed);
+		Skin->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		Skin->SetVisibility(false);
 		const TArray<UStaticMesh*> Rifle = DCArt::Models(TEXT("/Game/Casting/rifle"));
 		if (Rifle.Num())
 		{
@@ -108,6 +122,7 @@ void ADCBody::Dress(bool bSoldier, int32 Id)
 				Part->SetRelativeLocationAndRotation(FVector(14, 0, 4) - Middle, Turn);
 				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 				Part->RegisterComponent();
+				if (Mesh->GetName().Contains(TEXT("magazine"))) { Magazine = Part; MagazineHome = Part->GetRelativeLocation(); }
 			}
 		}
 		return;
@@ -188,40 +203,85 @@ void ADCBody::Hold(bool bFalling)
 	Skin->SetRelativeLocation(bFalling ? FVector::ZeroVector : -Skin->GetRelativeRotation().RotateVector(Off));
 }
 
+// the dead go limp: physics drops them on whatever is there, and once they have settled they stay put
+void ADCBody::Fall()
+{
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (FellAt < 0)
+	{
+		FellAt = Now;
+		if (Posed)
+		{
+			for (USkeletalMeshComponent* Piece : Pieces) Piece->SetLeaderPoseComponent(Skin);
+			Posed->SetVisibility(false);
+			Skin->SetVisibility(true);
+		}
+		// the shapes made from the clothes cover the limbs; the bare body's are only head and hands
+		const TCHAR* Shapes = bIsSoldier ? TEXT("/Game/Casting/soldier/soldier/SkeletalMeshes/soldier_uniform_PhysicsAsset.soldier_uniform_PhysicsAsset")
+			: TEXT("/Game/Casting/zombie/zombie/SkeletalMeshes/zombie_clothes_PhysicsAsset.zombie_clothes_PhysicsAsset");
+		if (UPhysicsAsset* Limbs = LoadObject<UPhysicsAsset>(nullptr, Shapes, nullptr, LOAD_Quiet | LOAD_NoWarn)) Skin->SetPhysicsAsset(Limbs, true);
+		Skin->SetCollisionProfileName(TEXT("Ragdoll"));
+		Skin->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		Skin->SetAllBodiesSimulatePhysics(true);
+		Skin->WakeAllRigidBodies();
+		// knocked back and a little to one side, no two alike
+		const FVector Push = GetActorQuat().RotateVector(FVector(-170 - Number * 37 % 130, Number * 53 % 160 - 80, 30));
+		Skin->SetPhysicsLinearVelocity(Push * 0.35f, false);
+		Skin->SetPhysicsLinearVelocity(Push, true, TEXT("mixamorig_Spine2"));
+	}
+	else if (!bStill && Now - FellAt > 3)
+	{
+		bStill = true;
+		Skin->SetComponentTickEnabled(false);
+		Skin->SetAllBodiesSimulatePhysics(false);
+		Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+}
+
 void ADCBody::ShowSoldier(const DC::FSoldier& S)
 {
 	if (!Skin) { Show(S.Pos, S.Yaw, DC::EZState::Walk, 1, S.bAlive); return; }
-	SetActorLocationAndRotation(Cm(S.Pos), FRotator(0, S.Yaw, 0));
-	Hold(!S.bAlive);
-	if (!S.bAlive) Play(TEXT("s_death"), false, 1.8f);
-	else if (S.Reload > 0)
+	if (!S.bAlive)
 	{
-		// the whole motion in exactly the time the reload takes
-		const UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Anim/s_reload.s_reload"), nullptr, LOAD_Quiet | LOAD_NoWarn);
-		Play(TEXT("s_reload"), false, Clip ? Clip->GetPlayLength() / 2.2f : 1.f);
+		// the rifle falls out of his hands and lies on its side next to him
+		if (Weapon && FellAt < 0) Weapon->SetWorldLocationAndRotation(GetActorLocation() + GetActorQuat().RotateVector(FVector(25, 62, 5)), GetActorQuat() * FRotator(0, 35 + Number * 47 % 90, 90).Quaternion());
+		if (Magazine) { Magazine->SetRelativeLocation(MagazineHome); Magazine->SetVisibility(true); }
+		Fall();
+		return;
 	}
-	else if (S.bMoving) Play(TEXT("s_walk"), true, 1.4f);
+	SetActorLocationAndRotation(Cm(S.Pos), FRotator(0, S.Yaw, 0));
+	Hold(false);
+	if (S.bMoving) Play(TEXT("s_walk"), true, 1.4f);
 	else Play(TEXT("s_idle"), true, 1);
-	if (!Weapon) return;
-	// The rifle is fixed to the right hand, as it would be in the hand's socket. The offset was read from the
-	// aiming pose: barrel straight ahead, the wrist a little behind, outside and below the grip.
-	static const FName Right(TEXT("mixamorig_RightHand"));
-	static const FQuat Aiming = FRotator(-37.17f, -83.37f, 81.13f).Quaternion();
-	static const FTransform Held(Aiming.Inverse(), Aiming.UnrotateVector(FVector(6, -7, 5)));
-	FTransform Hand = Skin->GetSocketTransform(Right);
-	Hand.SetScale3D(FVector::OneVector);
-	Weapon->SetWorldTransform(Held * Hand);
+	if (!Posed || !Weapon) return;
+	Posed->CopyPoseFromSkeletalComponent(Skin);
+	Posed->RefreshBoneTransforms();
+	const FQuat Aim = GetActorQuat();
+	const float Done = S.Reload > 0 ? FMath::Clamp(1 - S.Reload / 2.2f, 0.f, 1.f) : -1.f;
+	const float Tilt = Done < 0 ? 0.f : FMath::SmoothStep(0.f, 0.14f, Done) - FMath::SmoothStep(0.84f, 1.f, Done);
+	const FVector Shoulder = Posed->GetBoneLocationByName(TEXT("mixamorig_RightArm"), EBoneSpaces::WorldSpace);
+	// in a reload the gun comes in and turns, about the grip, so the magazine faces the left hand
+	const FQuat Turned = Aim * FRotator(22 * Tilt, -14 * Tilt, -35 * Tilt).Quaternion();
+	const FVector Grip = Shoulder + Aim.RotateVector(DCArms::FromShoulder + FVector(-3.5f, 0, 0) + Tilt * FVector(-3, -5, -6));
+	const FTransform Gun(Turned, Grip + Turned.RotateVector(FVector(3.5f, 0, 0)));
+	Weapon->SetWorldTransform(Gun);
+	DCArms::Hold(Posed, Gun, Aim, Done);
+	if (Magazine)
+	{
+		Magazine->SetRelativeLocation(MagazineHome + FVector(0, 0, -20 * DCArms::MagazineOut(Done)));
+		Magazine->SetVisibility(!(Done > 0.33f && Done < 0.43f));
+	}
 }
 
 void ADCBody::Show(const FVector2D& Pos, float Yaw, DC::EZState State, float T, bool bAlive, float Speed)
 {
+	if (Skin && !bAlive) { Fall(); return; }
 	SetActorLocationAndRotation(Cm(Pos), FRotator(0, Yaw, 0));
 	if (Skin)
 	{
-		Hold(!bAlive);
+		Hold(false);
 		static const TCHAR* Walks[] = { TEXT("walk_a"), TEXT("walk_b"), TEXT("walk_c") };
-		if (!bAlive) Play(Number % 2 ? TEXT("death_back") : TEXT("death_forward"), false, 1.8f);
-		else if (State == DC::EZState::Attack) Play(Number % 2 ? TEXT("attack_a") : TEXT("attack_b"), true, 2.2f);
+		if (State == DC::EZState::Attack) Play(Number % 2 ? TEXT("attack_a") : TEXT("attack_b"), true, 2.2f);
 		else if (State == DC::EZState::Lunge) Play(TEXT("run"), true, 1.8f);
 		else if (Speed > 2) Play(TEXT("run"), true, Speed / 3.2f);
 		else Play(Walks[Number % 3], true, Speed / 0.8f);
@@ -778,6 +838,80 @@ void ADCGameMode::GunTest()
 	if (At(26.5f)) FPlatformMisc::RequestExit(false);
 }
 
+// -dcposes: a soldier and some dead, close up from all sides (Tools/pose-test.sh)
+void ADCGameMode::PoseTest()
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	if (!PC || Sim->Soldiers.Num() < 2) return;
+	const float Before = TestTime;
+	TestTime += FMath::Min(GetWorld()->GetDeltaSeconds(), 0.05f);
+	auto At = [Before, this](float T) { return Before < T && TestTime >= T; };
+	auto Shot = [&At](float T, const FString& Name) { if (At(T)) FScreenshotRequest::RequestScreenshot(Name, false, false); };
+	static FVector2D Spot;
+	DC::FSoldier& Man = Sim->Soldiers[1];
+	if (At(1))
+	{
+		Spot = Man.Pos + FVector2D(-8, 1.5);
+		TestEye = GetWorld()->SpawnActor<ACameraActor>();
+		UCameraComponent* C = TestEye->GetCameraComponent();
+		C->SetFieldOfView(35);
+		C->bConstrainAspectRatio = false;
+		C->PostProcessSettings.bOverride_AutoExposureMethod = true;
+		C->PostProcessSettings.AutoExposureMethod = AEM_Manual;
+		C->PostProcessSettings.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+		C->PostProcessSettings.AutoExposureApplyPhysicalCameraExposure = false;
+		C->PostProcessSettings.bOverride_AutoExposureBias = true;
+		C->PostProcessSettings.AutoExposureBias = 2.f;
+	}
+	if (!TestEye) return;
+	Sim->NextTime = 1000;   // no waves
+	MessageTime = 0;
+	PC->SetViewTarget(TestEye);
+	const bool bDead = TestTime >= 12;
+	if (!bDead)
+	{
+		Sim->Zombies.Reset();
+		const bool bWalk = TestTime >= 8;
+		Man.Pos = Man.Post = Spot; Man.Yaw = 0; Man.bMoving = bWalk; Man.Reload = TestTime >= 6 && TestTime < 8 ? 1.f : 0.f;
+		static const float Round[] = { 0, 45, 90, 180, -90 };
+		const int32 View = int32(TestTime - (bWalk ? 8 : TestTime >= 6 ? 6 : 1)) % 5;
+		const FVector Chest = Cm(Spot, 125);
+		TestEye->SetActorLocationAndRotation(Chest + FRotator(0, Round[View], 0).Vector() * 290 + FVector(0, 0, 30), (-(FRotator(0, Round[View], 0).Vector() * 290 + FVector(0, 0, 30))).Rotation());
+		for (int32 I = 0; I < 5; ++I) Shot(1.9f + I, FString::Printf(TEXT("pose_idle%d"), I));
+		Shot(6.5f, TEXT("pose_reload0")); Shot(7.4f, TEXT("pose_reload1"));
+		Shot(8.9f, TEXT("pose_walk0")); Shot(9.9f, TEXT("pose_walk1")); Shot(10.9f, TEXT("pose_walk2"));
+		if (At(5)) if (ADCBody** B = Bodies.Find(Man.Id)) if ((*B)->Skin)
+		{
+			static const TCHAR* Bones[] = { TEXT("RightShoulder"), TEXT("RightArm"), TEXT("RightForeArm"), TEXT("RightHand"), TEXT("RightHandMiddle1"), TEXT("LeftArm"), TEXT("LeftForeArm"), TEXT("LeftHand"), TEXT("LeftHandMiddle1"), TEXT("Head") };
+			for (const TCHAR* Bone : Bones)
+			{
+				const FVector P = (*B)->GetActorTransform().InverseTransformPosition((*B)->Skin->GetSocketLocation(FName(*(FString(TEXT("mixamorig_")) + Bone))));
+				UE_LOG(LogTemp, Display, TEXT("DCBONE %s %.1f %.1f %.1f"), Bone, P.X, P.Y, P.Z);
+			}
+		}
+	}
+	else
+	{
+		if (At(12))
+		{
+			Man.bAlive = false; Man.Health = 0;
+			Sim->Zombies.Reset();
+			for (int32 I = 0; I < 6; ++I)
+			{
+				DC::FZombie Z; Z.Id = 9000 + I; Z.Pos = Spot + FVector2D(2.2f * (I / 3) - 1, 2.2f * (I % 3) - 2.2f); Z.Yaw = I * 67; Z.State = DC::EZState::Walk;
+				Sim->Zombies.Add(Z);
+			}
+		}
+		if (At(12.5f)) for (DC::FZombie& Z : Sim->Zombies) { Z.State = DC::EZState::Dead; Z.StateTime = 0; Z.Health = 0; }
+		for (DC::FZombie& Z : Sim->Zombies) if (Z.State == DC::EZState::Dead) Z.StateTime = FMath::Min(Z.StateTime, 2.f);
+		const FVector Mid = Cm(Spot, 10);
+		const FVector Off = TestTime < 16 ? FVector(-620, 0, 420) : TestTime < 17 ? FVector(0, 520, 150) : FVector(-60, 0, 1300);
+		TestEye->SetActorLocationAndRotation(Mid + Off, (-Off).Rotation());
+		Shot(15.5f, TEXT("pose_zdead0")); Shot(16.5f, TEXT("pose_zdead1")); Shot(17.5f, TEXT("pose_zdead2"));
+		if (At(18.5f)) FPlatformMisc::RequestExit(false);
+	}
+}
+
 // -dccars: one picture of each car in the battle, into Saved/Screenshots (Tools/car-test.sh)
 void ADCGameMode::CarTest()
 {
@@ -857,6 +991,23 @@ void ADCGameMode::BuildBlocks()
 {
 	for (AActor* A : Blocks) A->Destroy();
 	Blocks.Reset();
+	// what the dead land on and against; nothing else in the game touches physics
+	{
+		AActor* Solid = GetWorld()->SpawnActor<AActor>();
+		Blocks.Add(Solid);
+		auto Wall = [Solid](FVector At, FVector Half)
+		{
+			UBoxComponent* Box = NewObject<UBoxComponent>(Solid);
+			if (!Solid->GetRootComponent()) Solid->SetRootComponent(Box); else Box->SetupAttachment(Solid->GetRootComponent());
+			Box->SetBoxExtent(Half, false);
+			Box->SetCollisionProfileName(TEXT("BlockAll"));
+			Box->RegisterComponent();
+			Box->SetWorldLocation(At);
+		};
+		Wall(FVector(3000, 0, -100), FVector(9000, 9000, 100));
+		for (const DC::FBoxRec& B : Sim->Boxes)
+			Wall(FVector((B.MaxX + B.MinX) * 50, (B.MaxY + B.MinY) * 50, B.Height * 50), FVector((B.MaxX - B.MinX) * 50, (B.MaxY - B.MinY) * 50, B.Height * 50));
+	}
 	Tall.RemoveAll([](const FTall& T) { return !T.Actor.IsValid() || T.Actor->IsActorBeingDestroyed(); });
 	auto Add = [this](FVector At, FVector Size, FLinearColor Colour)
 	{
@@ -1069,6 +1220,7 @@ void ADCGameMode::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (bAudioTest) { AudioTest(DeltaSeconds); return; }
 	if (FParse::Param(FCommandLine::Get(), TEXT("dcgun"))) GunTest();
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcposes"))) PoseTest();
 	if (FParse::Param(FCommandLine::Get(), TEXT("dccars"))) CarTest();
 	MessageTime -= DeltaSeconds;
 	Flash->SetIntensity((FlashTime -= DeltaSeconds) > 0 ? 25.f : 0.f);
@@ -1282,61 +1434,54 @@ void ADCPawn::BeginPlay()
 	}
 	// where the middle of the optic sits on the gun (3.2, 12.9 in the model's own space)
 	Sight = FVector(44, 0, -4) + Turn.RotateVector(FVector(0, 3.2f, 12.9f) - Box.GetCenter());
-	LeftArm = NewObject<USceneComponent>(this);
-	LeftArm->SetupAttachment(Gun);
-	LeftArm->RegisterComponent();
-	UStaticMesh* Round = Shape(TEXT("Cylinder"));
-	UStaticMesh* Ball = Shape(TEXT("Sphere"));
-	auto Limb = [this, Round, Ball](USceneComponent* On, FVector From, FVector To, float Thick, FLinearColor Colour)
-	{
-		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
-		Part->SetStaticMesh(Round);
-		Part->SetupAttachment(On);
-		Part->SetRelativeLocationAndRotation((From + To) / 2, FRotationMatrix::MakeFromZ(To - From).Rotator());
-		Part->SetRelativeScale3D(FVector(Thick, Thick, (To - From).Size()) / 100);
-		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Part->SetCastShadow(false);
-		Part->RegisterComponent();
-		Paint(Part, Colour);
-		// rounded ends, so it reads as a finger or an arm and not a cut pipe
-		for (const FVector& End : { From, To })
-		{
-			UStaticMeshComponent* Cap = NewObject<UStaticMeshComponent>(this);
-			Cap->SetStaticMesh(Ball);
-			Cap->SetupAttachment(On);
-			Cap->SetRelativeLocation(End);
-			Cap->SetRelativeScale3D(FVector(Thick) / 100);
-			Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			Cap->SetCastShadow(false);
-			Cap->RegisterComponent();
-			Paint(Cap, Colour);
-		}
-	};
-	// Gloved hands where the model has its pistol grip (x 24 to 29) and handguard (x 48 to 76, underside at -1.7).
-	const FLinearColor Sleeve(0.035f, 0.045f, 0.02f), Glove(0.007f, 0.007f, 0.006f), Knuckle(0.012f, 0.011f, 0.009f);
-	// left: cupped under the handguard
-	Limb(LeftArm, FVector(16, -30, -38), FVector(49, -7, -9), 9, Sleeve);
-	Limb(LeftArm, FVector(47, -8, -10), FVector(56, -3, -5), 5.5f, Glove);
-	Limb(LeftArm, FVector(55, -2.5f, -4.5f), FVector(63, -1, -4), 5, Glove);
-	for (int32 I = 0; I < 4; ++I)
-	{
-		const float X = 56 + 2.2f * I;
-		Limb(LeftArm, FVector(X, -1, -4.5f), FVector(X, 3.4f, -2.8f), 2.1f, Knuckle);
-		Limb(LeftArm, FVector(X, 3.4f, -3), FVector(X, 3.5f, 2.2f), 1.9f, Knuckle);
-	}
-	Limb(LeftArm, FVector(55, -3.6f, -3), FVector(62, -3.4f, 1.5f), 2.3f, Knuckle);
-	// right: round the grip
-	Limb(Gun, FVector(-4, 19, -36), FVector(19, 6, -13), 9.5f, Sleeve);
-	Limb(Gun, FVector(18, 7, -14), FVector(24, 3, -8), 5.5f, Glove);
-	Limb(Gun, FVector(24, 2.6f, -4), FVector(25.5f, 2.6f, -10), 4.6f, Glove);
-	for (int32 I = 0; I < 4; ++I)
-	{
-		const float Z = -4.5f - 2.1f * I;
-		Limb(Gun, FVector(26, 3.2f, Z), FVector(30, 0.8f, Z), 2, Knuckle);
-		Limb(Gun, FVector(30, 1, Z), FVector(28.5f, -2.4f, Z), 1.9f, Knuckle);
-	}
-	Limb(Gun, FVector(23, -1.5f, -4), FVector(31, -3, -2), 2.3f, Knuckle);
+	Dress();
 	bRealRifle = true;
+}
+
+// the player's own sleeves and gloves: the soldier's, without his head, legs or kit, hands put on the rifle
+void ADCPawn::Dress()
+{
+	const FString Folder = TEXT("/Game/Casting/soldier/soldier/SkeletalMeshes/");
+	auto Mesh = [&Folder](const TCHAR* Name) { return LoadObject<USkeletalMesh>(nullptr, *(Folder + Name + TEXT(".") + Name), nullptr, LOAD_Quiet | LOAD_NoWarn); };
+	USkeletalMesh* Body = Mesh(TEXT("soldier_body"));
+	UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Anim/s_idle.s_idle"), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (!Body || !Idle) return;
+	Driver = NewObject<USkeletalMeshComponent>(this);
+	Driver->SetSkeletalMesh(Body);
+	Driver->SetupAttachment(Camera);
+	Driver->SetRelativeRotation(FRotator(0, -90, 0));
+	Driver->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Driver->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Driver->RegisterComponent();
+	Driver->SetVisibility(false);
+	Driver->PlayAnimation(Idle, false);
+	Driver->SetPlayRate(0);
+	Arms = NewObject<UPoseableMeshComponent>(this);
+	Arms->SetSkinnedAssetAndUpdate(Body);
+	Arms->SetupAttachment(Driver);
+	Arms->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Arms->RegisterComponent();
+	Arms->SetVisibility(false);
+	for (const TCHAR* Name : { TEXT("soldier_uniform"), TEXT("soldier_gloves") })
+		if (USkeletalMesh* Cloth = Mesh(Name))
+		{
+			USkeletalMeshComponent* Piece = NewObject<USkeletalMeshComponent>(this);
+			Piece->SetSkeletalMesh(Cloth);
+			Piece->SetupAttachment(Arms);
+			Piece->SetLeaderPoseComponent(Arms);
+			Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece->SetCastShadow(false);
+			Piece->bUseAttachParentBound = false;
+			Piece->SetBoundsScale(4);
+			Piece->RegisterComponent();
+			Sleeves.Add(Piece);
+		}
+	ShowArms(false);
+}
+
+void ADCPawn::ShowArms(bool bShow)
+{
+	for (USkeletalMeshComponent* Piece : Sleeves) Piece->SetVisibility(bShow);
 }
 
 void ADCPawn::EnterSoldier(int32 Id)
@@ -1350,6 +1495,7 @@ void ADCPawn::EnterSoldier(int32 Id)
 	ViewYaw = Mode->Sim->Input.Yaw;
 	ViewPitch = 0;
 	Gun->SetVisibility(true, true);
+	ShowArms(true);
 	for (USceneComponent* Part : Gun->GetAttachChildren())
 		if (!bRealRifle) if (UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Part)) Paint(Mesh, FLinearColor(0.02f, 0.022f, 0.02f));
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
@@ -1367,6 +1513,7 @@ void ADCPawn::EnterOverseer()
 	bOverseer = true;
 	Camera->PostProcessSettings.AutoExposureBias = 0.45f;
 	Gun->SetVisibility(false, true);
+	ShowArms(false);
 	if (APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		PC->bShowMouseCursor = true;
@@ -1494,14 +1641,26 @@ void ADCPawn::PoseGun(float Delta, bool bAim, float Done)
 	const FVector Moved = Tilt * FVector(13, -9, 7) + FVector(-Kick * 1.5f - 3 * Rack, 0, 1.5f * Seat);
 	Gun->SetRelativeLocationAndRotation(GunAt + Moved + Grip - Turn.RotateVector(Grip), Turn);
 
-	if (!Magazine || !LeftArm) return;
+	if (Arms)
+	{
+		Arms->CopyPoseFromSkeletalComponent(Driver);
+		Arms->HideBoneByName(TEXT("mixamorig_Neck"), PBO_None);
+		Arms->HideBoneByName(TEXT("mixamorig_LeftUpLeg"), PBO_None);
+		Arms->HideBoneByName(TEXT("mixamorig_RightUpLeg"), PBO_None);
+		Arms->RefreshBoneTransforms();
+		// the shoulders go where they can reach the gun from, out of sight behind and below the eye
+		const FTransform Eye = Camera->GetComponentTransform();
+		const FVector Right = GunAt + FVector(30, 0, -8) - DCArms::FromShoulder;
+		Driver->AddWorldOffset(Eye.TransformPosition(Right) - Arms->GetBoneLocationByName(TEXT("mixamorig_RightArm"), EBoneSpaces::WorldSpace));
+		Arms->SetBoneLocationByName(TEXT("mixamorig_LeftArm"), Eye.TransformPosition(Right + FVector(10, -30, -5)), EBoneSpaces::WorldSpace);
+		Arms->RefreshBoneTransforms();
+		DCArms::Hold(Arms, FTransform(FVector(30, 0, -8)) * Gun->GetComponentTransform(), Eye.GetRotation(), Done);
+	}
+	if (!Magazine) return;
 	// out and down with the old one, up from below with the new
 	const float Out = Done < 0 ? 0.f : Step(0.16f, 0.34f) - Step(0.42f, 0.62f);
 	Magazine->SetRelativeLocation(MagazineHome + FVector(0, 0, -34 * Out));
 	Magazine->SetVisibility(Gun->IsVisible() && !(Done > 0.33f && Done < 0.43f));
-	// the left hand leaves the handguard for the magazine and comes back for the bolt
-	const float Reach = Done < 0 ? 0.f : Step(0.08f, 0.18f) - Step(0.64f, 0.74f);
-	LeftArm->SetRelativeLocation(Reach * (FVector(-19, 0, -17) + FVector(0, -2, -30 * Out)));
 	if (Bolt) Bolt->SetRelativeLocation(BoltHome - FVector(6 * Rack, 0, 0));
 }
 
