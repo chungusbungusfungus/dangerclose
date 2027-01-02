@@ -135,4 +135,7 @@ class ADCHUD : public AHUD
 	GENERATED_BODY()
 public:
 	virtual void DrawHUD() override;
+private:
+	int32 KillsOf = -1, Kills = 0;
+	float KillShown = 0;
 };

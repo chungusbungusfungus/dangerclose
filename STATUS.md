@@ -20,6 +20,7 @@ Rewrite this file at the end of every work session. Keep it under one page.
   player 89%; no stuck zombies; three `-dcbot` games won; key test passes.
 - **Only Nathan can judge:** how the new sounds actually sound (nobody has heard them), the feel of aim and reload,
   and whether the hands, still simple shapes, are good enough.
+- A short red kill marker on the crosshair when you drop one; the death thud is timed to the fall.
 - A fresh copy also needs `sounds.py`, `retarget.py` and `fx.py` rerun.
 
 ## Now: a playable game in Unreal (2027-01-01)

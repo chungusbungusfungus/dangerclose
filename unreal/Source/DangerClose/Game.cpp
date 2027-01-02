@@ -1647,6 +1647,12 @@ void ADCHUD::DrawHUD()
 	{
 		const float CX = W / 2, CY = H / 2, Gap = 12 * S;
 		const FLinearColor Cross(1, 1, 1, 0.8f);
+		// a small cross of four ticks for a moment when one you shot goes down
+		if (Man->Id != KillsOf) { KillsOf = Man->Id; Kills = Man->Kills; }
+		if (Man->Kills > Kills) { Kills = Man->Kills; KillShown = 0.18f; }
+		if ((KillShown -= GetWorld()->GetDeltaSeconds()) > 0)
+			for (const FVector2D& D : { FVector2D(-1, -1), FVector2D(1, -1), FVector2D(-1, 1), FVector2D(1, 1) })
+				DrawLine(CX + D.X * 9 * S, CY + D.Y * 9 * S, CX + D.X * 20 * S, CY + D.Y * 20 * S, FLinearColor(1.f, 0.35f, 0.25f), 2.5f * S);
 		// aiming: a red dot in the sight; from the hip: the crosshair
 		if (Sim.Input.bAim && Man->Reload <= 0) Box(CX - 3 * S, CY - 3 * S, 6 * S, 6 * S, FLinearColor(1.f, 0.05f, 0.03f));
 		else

@@ -95,7 +95,7 @@ for i, (name, rate) in enumerate([('growl2', 0.95), ('growl3', 0.9), ('growl1', 
 for i, (name, rate, weight) in enumerate([('growl3', 0.72, 1.0), ('growl2', 0.68, 0.8), ('growl7', 0.7, 1.1), ('moan7', 0.75, 0.9)], 1):
     breath = level(fade(lowpass(trim(slow(load(name), rate), 0.42), 1500), 0.03, 0.3), -27, -8)
     fall = level(thud(weight), -20, -6)
-    at = int(random.uniform(0.5, 0.62) * RATE)
+    at = int(random.uniform(0.82, 0.95) * RATE)   # the falling clip lands about now
     y = [0.0] * (at + len(fall))
     for j, v in enumerate(breath):
         y[j] += v
