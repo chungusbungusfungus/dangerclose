@@ -1,0 +1,105 @@
+// The two cameras on the one battle (Sim.h): the game mode draws it, the pawn is the player's eyes, the HUD reports it.
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/HUD.h"
+#include "Sim.h"
+#include "Game.generated.h"
+
+class UCameraComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class USkeletalMeshComponent;
+class UAnimSequence;
+
+/** One soldier or zombie as it appears on screen. */
+UCLASS()
+class ADCBody : public AActor
+{
+	GENERATED_BODY()
+public:
+	ADCBody();
+	void Dress(bool bSoldier, int32 Id);
+	void Show(const FVector2D& Pos, float Yaw, DC::EZState State, float StateTime, bool bAlive, float Speed = 1);
+	void SetHidden(bool bHide) { SetActorHiddenInGame(bHide); }
+private:
+	UPROPERTY() USceneComponent* Hips;
+	UPROPERTY() TArray<UStaticMeshComponent*> Parts;
+	bool bIsSoldier = false;
+	UPROPERTY() USkeletalMeshComponent* Skin;
+	UPROPERTY() UAnimSequence* Playing;
+	int32 Number = 0;
+	void Play(const TCHAR* Clip, bool bLoop, float Rate);
+};
+
+UCLASS()
+class ADCGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+public:
+	void CutAway(bool bAbove, const FVector2D& Look);   // lowers what stands between the high camera and the fight
+	ADCGameMode();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	TUniquePtr<DC::FSim> Sim;
+	bool bPaused = false;
+	FString Message;
+	float MessageTime = 0;
+	void Say(const FString& Text, float Seconds = 4) { Message = Text; MessageTime = Seconds; }
+	void Restart();
+	void PlaySoundAt(const TCHAR* Name, const FVector& Where, float Volume);
+
+private:
+	UPROPERTY() TMap<int32, ADCBody*> Bodies;
+	UPROPERTY() TArray<AActor*> Blocks;
+	UPROPERTY() UPointLightComponent* Flash;
+	struct FTall { TWeakObjectPtr<AActor> Actor; FVector At, Scale, Mid; bool bLow = false; };
+	TArray<FTall> Tall;
+	UPROPERTY() TArray<AActor*> Flames;
+	UPROPERTY() TArray<UPointLightComponent*> FireLights;
+	UPROPERTY() AActor* MuzzleGlow;
+	void Burn(const FVector& At, float Size);
+	AActor* Glow(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, const TCHAR* Mesh);
+	float Accumulator = 0, FlashTime = 0, ShotTime = 0;
+	int32 Shots = 0;
+	void Light();
+	void BuildBlocks();
+	void BuildStreet();
+	void Draw();
+	void AutoFight();
+};
+
+UCLASS()
+class ADCPawn : public APawn
+{
+	GENERATED_BODY()
+public:
+	ADCPawn();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	void EnterSoldier(int32 Id);
+	void EnterOverseer();
+
+	bool bOverseer = false;
+	int32 Selected = -1;
+	float Hit = 0;   // red edge when bitten
+private:
+	UPROPERTY() UCameraComponent* Camera;
+	UPROPERTY() USceneComponent* Gun;
+	FVector2D Look = FVector2D(-4, 0);
+	float Zoom = 52, Kick = 0, ViewYaw = 0, ViewPitch = 0, Bob = 0, LastClick = -10;
+	bool bStarted = false, bRealRifle = false;
+	bool CursorOnGround(FVector2D& Out) const;
+	void FirstPerson(float Dt);
+	void Overseer(float Dt);
+};
+
+UCLASS()
+class ADCHUD : public AHUD
+{
+	GENERATED_BODY()
+public:
+	virtual void DrawHUD() override;
+};

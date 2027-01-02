@@ -1,9 +1,4 @@
 @echo off
-rem Danger Close: double-click to play. Needs Node.js 22 or newer (https://nodejs.org).
-cd /d "%~dp0"
-where node >nul 2>nul || (echo Node.js is not installed. Get version 22 or newer from https://nodejs.org & pause & exit /b 1)
-if not exist node_modules (
-  call npm ci || (echo Setup failed. & pause & exit /b 1)
-)
-call npm start
-pause
+rem Play Danger Close. Escape quits.
+if not exist "%~dp0unreal\Binaries\Win64\UnrealEditor-DangerClose.dll" (echo Build the game first: powershell -File unreal\Tools\build.ps1 & pause & exit /b 1)
+start "" "D:\Unreal\UE_5.9\Engine\Binaries\Win64\UnrealEditor.exe" "%~dp0unreal\DangerClose.uproject" /Engine/Maps/Entry?game=/Script/DangerClose.DCGameMode -game -fullscreen -nosplash

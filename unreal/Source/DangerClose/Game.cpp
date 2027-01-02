@@ -1,0 +1,1029 @@
+#include "Game.h"
+#include "Art.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Camera/CameraComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Canvas.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/Engine.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Engine/PointLight.h"
+#include "Engine/SkyLight.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundWave.h"
+#include "UnrealClient.h"
+
+static FVector Cm(const FVector2D& P, float Z = 0) { return FVector(P.X * 100, P.Y * 100, Z); }
+
+static UStaticMesh* Shape(const TCHAR* Name)
+{
+	return LoadObject<UStaticMesh>(nullptr, *FString::Printf(TEXT("/Engine/BasicShapes/%s.%s"), Name, Name));
+}
+
+static void Paint(UStaticMeshComponent* Part, const FLinearColor& Colour)
+{
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, Part);
+	Mat->SetVectorParameterValue(TEXT("Color"), Colour);
+	Part->SetMaterial(0, Mat);
+}
+
+// ---------------------------------------------------------------- bodies
+
+ADCBody::ADCBody()
+{
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Feet"));
+	Hips = CreateDefaultSubobject<USceneComponent>(TEXT("Hips"));
+	Hips->SetupAttachment(RootComponent);
+}
+
+void ADCBody::Dress(bool bSoldier, int32 Id)
+{
+	bIsSoldier = bSoldier;
+	Number = Id;
+	if (bSoldier)
+	{
+		// the kit soldier from the street scene, rifle up
+		TArray<UStaticMesh*> Man = DCArt::Models(TEXT("/Game/Street/Models/soldier_aim"));
+		const TArray<UStaticMesh*> Rifle = DCArt::Models(TEXT("/Game/Street/Models/soldier_aim_rifle"));
+		if (Man.Num())
+		{
+			const FBox Box = DCArt::Bounds(Man);
+			const FRotator Turn(0, -90, 0);   // models face +Y
+			const FVector At = -Turn.RotateVector(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z));
+			Man.Append(Rifle);
+			for (UStaticMesh* Mesh : Man)
+			{
+				UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+				Part->SetStaticMesh(Mesh);
+				Part->SetupAttachment(Hips);
+				Part->SetRelativeLocationAndRotation(At, Turn);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Part->RegisterComponent();
+			}
+			return;
+		}
+	}
+	else if (UAnimSequence* Walk = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Anim/walk_a.walk_a"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		const FString Folder = TEXT("/Game/Casting/zombie/zombie/SkeletalMeshes");
+		USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, *(Folder + TEXT("/zombie_body.zombie_body")), nullptr, LOAD_Quiet | LOAD_NoWarn);
+		if (Body)
+		{
+			auto Wear = [this](USkeletalMesh* Mesh, USceneComponent* To)
+			{
+				USkeletalMeshComponent* Part = NewObject<USkeletalMeshComponent>(this);
+				Part->SetSkeletalMesh(Mesh);
+				Part->SetupAttachment(To);
+				Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Part->RegisterComponent();
+				return Part;
+			};
+			Skin = Wear(Body, Hips);
+			Skin->SetRelativeRotation(FRotator(0, -90, 0));
+			for (USkeletalMesh* Mesh : DCArt::Skins(Folder))
+				if (Mesh != Body) Wear(Mesh, Skin)->SetLeaderPoseComponent(Skin);
+			return;
+		}
+	}
+	auto Add = [this](const TCHAR* Mesh, FVector At, FVector Size, FLinearColor Colour)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetStaticMesh(Shape(Mesh));
+		Part->SetupAttachment(Hips);
+		Part->SetRelativeLocation(At);
+		Part->SetRelativeScale3D(Size / 100);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->RegisterComponent();
+		Paint(Part, Colour);
+		Parts.Add(Part);
+	};
+	const FLinearColor Cloth = bSoldier ? FLinearColor(0.07f, 0.11f, 0.04f) : FLinearColor(0.05f + 0.03f * (Id % 3), 0.07f, 0.09f + 0.03f * (Id % 2));
+	const FLinearColor Flesh = bSoldier ? FLinearColor(0.5f, 0.3f, 0.2f) : FLinearColor(0.22f, 0.3f, 0.16f);
+	Add(TEXT("Cylinder"), FVector(0, -12, 45), FVector(20, 20, 90), Cloth * 0.7f);
+	Add(TEXT("Cylinder"), FVector(0, 12, 45), FVector(20, 20, 90), Cloth * 0.7f);
+	Add(TEXT("Cylinder"), FVector(0, 0, 120), FVector(36, 46, 62), Cloth);
+	Add(TEXT("Sphere"), FVector(0, 0, 166), FVector(26, 26, 28), Flesh);
+	const float Reach = bSoldier ? 25 : 38;
+	Add(TEXT("Cube"), FVector(Reach, -24, 136), FVector(55, 10, 10), Cloth);
+	Add(TEXT("Cube"), FVector(Reach, 24, 136), FVector(55, 10, 10), Cloth);
+	if (bSoldier)
+	{
+		Add(TEXT("Sphere"), FVector(0, 0, 174), FVector(32, 32, 22), Cloth * 0.6f);
+		Add(TEXT("Cube"), FVector(52, 8, 134), FVector(80, 7, 11), FLinearColor(0.015f, 0.015f, 0.015f));
+	}
+}
+
+void ADCBody::Play(const TCHAR* Name, bool bLoop, float Rate)
+{
+	UAnimSequence* Clip = LoadObject<UAnimSequence>(nullptr, *FString::Printf(TEXT("/Game/Anim/%s.%s"), Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (!Clip) return;
+	if (Clip != Playing)
+	{
+		Playing = Clip;
+		Skin->PlayAnimation(Clip, bLoop);
+		if (bLoop) Skin->SetPosition(FMath::Fmod(Number * 0.73f, Clip->GetPlayLength()), false);   // out of step with each other
+	}
+	Skin->SetPlayRate(Rate);
+}
+
+void ADCBody::Show(const FVector2D& Pos, float Yaw, DC::EZState State, float T, bool bAlive, float Speed)
+{
+	SetActorLocationAndRotation(Cm(Pos), FRotator(0, Yaw, 0));
+	if (Skin)
+	{
+		static const TCHAR* Walks[] = { TEXT("walk_a"), TEXT("walk_b"), TEXT("walk_c") };
+		if (!bAlive) Play(Number % 2 ? TEXT("death_back") : TEXT("death_forward"), false, 1.8f);
+		else if (State == DC::EZState::Attack) Play(Number % 2 ? TEXT("attack_a") : TEXT("attack_b"), true, 2.2f);
+		else if (State == DC::EZState::Lunge) Play(TEXT("run"), true, 1.8f);
+		else if (Speed > 2) Play(TEXT("run"), true, Speed / 3.2f);
+		else Play(Walks[Number % 3], true, Speed / 0.8f);
+		const float Dive = bAlive && State == DC::EZState::Lunge ? -35 * FMath::Sin(FMath::Min(1.f, T / 1.1f) * PI) : 0;
+		Hips->SetRelativeRotation(FRotator(Dive, 0, 0));
+		return;
+	}
+	float Lean = 0;
+	if (bAlive && State == DC::EZState::Lunge) Lean = -45 * FMath::Sin(FMath::Min(1.f, T / 1.1f) * PI);
+	else if (bAlive && State == DC::EZState::Attack) Lean = -22 * FMath::Max(0.f, FMath::Sin(T * 4.8f));
+	// the dead fall onto their backs
+	const float Pitch = bAlive ? Lean : 90 * FMath::Min(1.f, (bIsSoldier ? 1.f : T) / 0.6f);
+	Hips->SetRelativeRotation(FRotator(Pitch, 0, 0));
+	Hips->SetRelativeLocation(FVector(0, 0, bAlive ? 0 : 12));
+}
+
+// ---------------------------------------------------------------- game mode
+
+ADCGameMode::ADCGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	DefaultPawnClass = ADCPawn::StaticClass();
+	HUDClass = ADCHUD::StaticClass();
+}
+
+void ADCGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+	DCArt::Scan();
+	Sim = MakeUnique<DC::FSim>(FMath::Rand());
+	Light();
+	Flash = NewObject<UPointLightComponent>(this);
+	Flash->SetMobility(EComponentMobility::Movable);
+	Flash->RegisterComponent();
+	Flash->SetLightColor(FLinearColor(1.f, 0.7f, 0.35f));
+	Flash->SetAttenuationRadius(700);
+	Flash->SetIntensityUnits(ELightUnits::Candelas);
+	Flash->SetIntensity(0);
+	BuildStreet();
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcauto"))) { AutoFight(); return; }
+	Say(TEXT("Hold the intersection. WASD move, mouse aim, R reload, Tab commands from above."), 10);
+}
+
+void ADCGameMode::Light()
+{
+	UWorld* W = GetWorld();
+	ADirectionalLight* Moon = W->SpawnActor<ADirectionalLight>(FVector(0, 0, 1000), FRotator(-48, 35, 0));
+	Moon->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Moon->GetLightComponent()->SetIntensity(1.4f);
+	Moon->GetLightComponent()->SetLightColor(FLinearColor(0.35f, 0.5f, 1.f));
+	ASkyLight* Sky = W->SpawnActor<ASkyLight>(FVector(0, 0, 900), FRotator::ZeroRotator);
+	Sky->GetLightComponent()->SetMobility(EComponentMobility::Movable);
+	Sky->GetLightComponent()->bRealTimeCapture = true;
+	AActor* Air = W->SpawnActor<AActor>();
+	USkyAtmosphereComponent* Atmosphere = NewObject<USkyAtmosphereComponent>(Air);
+	Air->SetRootComponent(Atmosphere);
+	Atmosphere->RegisterComponent();
+	AExponentialHeightFog* Fog = W->SpawnActor<AExponentialHeightFog>(FVector::ZeroVector, FRotator::ZeroRotator);
+	Fog->GetComponent()->SetFogDensity(0.012f);
+	Fog->GetComponent()->SetFogInscatteringColor(FLinearColor(0.012f, 0.018f, 0.035f));
+	auto Lamp = [W](FVector At, float Power, FLinearColor Colour, float Radius)
+	{
+		APointLight* L = W->SpawnActor<APointLight>(At, FRotator::ZeroRotator);
+		UPointLightComponent* C = Cast<UPointLightComponent>(L->GetLightComponent());
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetIntensityUnits(ELightUnits::Candelas);
+		C->SetIntensity(Power);
+		C->SetLightColor(Colour);
+		C->SetAttenuationRadius(Radius);
+	};
+	const FLinearColor Street(1.f, 0.72f, 0.42f);
+	Burn(FVector(1400, 560, 0), 1.3f);
+	Burn(FVector(-1900, -420, 0), 1.6f);
+	Burn(FVector(-330, -1700, 0), 1.4f);
+	Burn(FVector(4200, 420, 0), 1.2f);
+	Burn(FVector(6900, -480, 0), 1.5f);
+	MuzzleGlow = Glow(FVector::ZeroVector, FVector(9, 9, 9), FLinearColor(1.f, 0.65f, 0.2f), 20, TEXT("Sphere"));
+	MuzzleGlow->SetActorHiddenInGame(true);
+	for (int32 X = -2000; X <= 8000; X += 1400)
+		Lamp(FVector(X, (X / 1400) % 2 ? 530 : -530, 505), 110, Street, 2200);
+	for (int32 Y : { -2200, 2200 })
+	{
+		Lamp(FVector(0, Y, 520), 130, Street, 2200);
+		Lamp(FVector(5500, Y, 520), 130, Street, 2200);
+	}
+	Lamp(FVector(250, 0, 420), 45, FLinearColor(1.f, 0.6f, 0.3f), 1400);
+	// a soft fill over each crossing so the dead can be picked out
+	Lamp(FVector(0, 0, 900), 110, FLinearColor(0.45f, 0.55f, 0.85f), 3000);
+	Lamp(FVector(5500, 0, 900), 110, FLinearColor(0.45f, 0.55f, 0.85f), 3000);
+}
+
+// the buildings, ground and scattered things: these never move
+void ADCGameMode::BuildStreet()
+{
+	UWorld* W = GetWorld();
+	TArray<AActor*> Made;
+	auto Flat = [this, W](FVector At, FVector2D Size, const TCHAR* Material, float TileU, float TileV)
+	{
+		AStaticMeshActor* A = W->SpawnActor<AStaticMeshActor>(At, FRotator::ZeroRotator);
+		A->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Plane")));
+		A->SetActorScale3D(FVector(Size.X / 100, Size.Y / 100, 1));
+		A->SetActorEnableCollision(false);
+		const FString Path = FString::Printf(TEXT("/Game/Street/Materials/MI_%s.MI_%s"), Material, Material);
+		if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, *Path, nullptr, LOAD_Quiet | LOAD_NoWarn))
+		{
+			UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, A);
+			Mat->SetScalarParameterValue(TEXT("TileU"), TileU);
+			Mat->SetScalarParameterValue(TEXT("TileV"), TileV);
+			A->GetStaticMeshComponent()->SetMaterial(0, Mat);
+		}
+		else Paint(A->GetStaticMeshComponent(), FLinearColor(0.035f, 0.037f, 0.042f));
+	};
+	Flat(FVector(3000, 0, 0), FVector2D(12000, 6400), TEXT("asphalt"), 40, 21);
+
+	auto Slab = [this, W, &Made](FVector At, FVector Size, float Yaw, FLinearColor Colour, float Rough = 0.9f)
+	{
+		AStaticMeshActor* A = W->SpawnActor<AStaticMeshActor>(At, FRotator(0, Yaw, 0));
+		A->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Cube")));
+		A->SetActorScale3D(Size / 100);
+		A->SetActorEnableCollision(false);
+		Paint(A->GetStaticMeshComponent(), Colour);
+		Made.Add(A);
+	};
+	// a tar roof with a parapet and a few units on it, for the view from above
+	FRandomStream Tops(11);
+	auto Roof = [&Slab, &Tops](const FBox& Local, const FTransform& Where)
+	{
+		const FVector Size = Local.GetSize() * Where.GetScale3D();
+		const float Yaw = Where.Rotator().Yaw;
+		auto At = [&](float U, float V, float Z) { return Where.TransformPosition(FVector(Local.Min.X + Local.GetSize().X * U, Local.Min.Y + Local.GetSize().Y * V, 0)) + FVector(0, 0, Z); };
+		const float Top = Local.Max.Z - 45;
+		Slab(At(0.5f, 0.45f, Top), FVector(Size.X - 10, Size.Y * 0.88f, 12), Yaw, FLinearColor(0.022f, 0.021f, 0.022f));
+		for (float V : { 0.01f, 0.89f }) Slab(At(0.5f, V, Top + 25), FVector(Size.X, 22, 40), Yaw, FLinearColor(0.12f, 0.1f, 0.085f));
+		for (int32 I = 0; I < 3; ++I)
+		{
+			const float S = Tops.FRandRange(60, 150);
+			Slab(At(Tops.FRandRange(0.15f, 0.85f), Tops.FRandRange(0.15f, 0.7f), Top + S * 0.3f), FVector(S, S * 0.8f, S * 0.6f), Yaw,
+				I ? FLinearColor(0.05f, 0.035f, 0.025f) : FLinearColor(0.28f, 0.28f, 0.27f));
+		}
+	};
+	const FLinearColor Yellow(0.45f, 0.26f, 0.015f), White(0.5f, 0.5f, 0.48f), Curb(0.16f, 0.15f, 0.14f);
+	// double yellow lines, broken at the crossings
+	for (const auto& Run : { FVector2D(-3000, -1150), FVector2D(1150, 4350), FVector2D(6650, 9000) })
+		for (float Y : { -14.f, 14.f })
+			Slab(FVector((Run.X + Run.Y) / 2, Y, 1), FVector(Run.Y - Run.X, 11, 1), 0, Yellow);
+	for (float Cross : { 0.f, 5500.f })
+	{
+		for (float Side : { -1.f, 1.f })
+		{
+			for (float Y : { -14.f, 14.f }) Slab(FVector(Cross + Y, Side * 2150, 1), FVector(11, 2000, 1), 0, Yellow);
+			// zebra stripes on all four arms
+			for (float Step = -600; Step <= 600; Step += 150)
+			{
+				Slab(FVector(Cross + Side * 960, Step, 1), FVector(280, 60, 1), 0, White);
+				Slab(FVector(Cross + Step, Side * 960, 1), FVector(60, 280, 1), 0, White);
+			}
+		}
+	}
+
+	struct FHouse { const TCHAR* Name; float Width; };
+	const FHouse Houses[] = { { TEXT("row_flats"), 900 }, { TEXT("row_diner"), 800 }, { TEXT("row_loft"), 1100 },
+		{ TEXT("row_hardware"), 1000 }, { TEXT("corner_tap"), 900 }, { TEXT("corner_drug"), 900 } };
+	int32 Next = 0;
+	// a run of fronts from Start, Length long, along Along; each is stretched a little so the run fits exactly
+	auto Row = [&](FVector Start, FVector Along, float Length, float Yaw)
+	{
+		TArray<int32> Picks;
+		float Sum = 0;
+		while (Sum + 400 < Length) { Picks.Add(Next++ % 6); Sum += Houses[Picks.Last()].Width; }
+		if (!Picks.Num()) return;
+		const float Stretch = Length / Sum;
+		float Done = 0;
+		const bool bBackwards = FVector::DotProduct(FRotator(0, Yaw, 0).Vector(), Along) < 0;
+		for (int32 Pick : Picks)
+		{
+			const float Width = Houses[Pick].Width * Stretch;
+			const FVector At = Start + Along * (Done + (bBackwards ? Width : 0));
+			const TArray<UStaticMesh*> House = DCArt::Models(FString(TEXT("/Game/Street/Models/")) + Houses[Pick].Name);
+			const FTransform Where(FRotator(0, Yaw, 0), At, FVector(Stretch, 1, 1));
+			const int32 First = Made.Num();
+			DCArt::Place(W, House, Where, Made);
+			if (House.Num()) Roof(DCArt::Bounds(House), Where);
+			const FVector Mid = Where.TransformPosition(DCArt::Bounds(House).GetCenter());
+			for (int32 I = First; I < Made.Num(); ++I) Tall.Add({ Made[I], Made[I]->GetActorLocation(), Made[I]->GetActorScale3D(), Mid });
+			Done += Width;
+		}
+	};
+	const float Edge = 800, Depth = 700;
+	const float Segments[3][2] = { { -3000, -800 }, { 800, 4700 }, { 6300, 9000 } };
+	for (const auto& S : Segments)
+	{
+		Row(FVector(S[0], -Edge, 0), FVector(1, 0, 0), S[1] - S[0], 0);
+		Row(FVector(S[0], Edge, 0), FVector(1, 0, 0), S[1] - S[0], 180);
+	}
+	for (float Face : { -800.f, 800.f, 4700.f, 6300.f })
+	{
+		const float Yaw = (Face == -800 || Face == 4700) ? -90 : 90;
+		Row(FVector(Face, Edge + Depth, 0), FVector(0, 1, 0), 3200 - Edge - Depth, Yaw);
+		Row(FVector(Face, -3200, 0), FVector(0, 1, 0), 3200 - Edge - Depth, Yaw);
+	}
+
+	// paved sidewalks with a kerb, and the lamp posts that light them
+	for (const auto& S : Segments)
+		for (float Side : { -1.f, 1.f })
+		{
+			const float Length = S[1] - S[0], Mid = (S[0] + S[1]) / 2;
+			Flat(FVector(Mid, Side * 680, 3), FVector2D(Length, 240), TEXT("paving"), Length / 180, 1.3f);
+			Slab(FVector(Mid, Side * 556, 6), FVector(Length, 14, 12), 0, Curb);
+		}
+	for (float Face : { -800.f, 800.f, 4700.f, 6300.f })
+		for (float Side : { -1.f, 1.f })
+		{
+			const float In = (Face == -800 || Face == 4700) ? 1 : -1;
+			Flat(FVector(Face + In * 120, Side * 2000, 3.5f), FVector2D(240, 2400), TEXT("paving"), 1.3f, 13);
+			Slab(FVector(Face + In * 244, Side * 2000, 6), FVector(14, 2400, 12), 0, Curb);
+		}
+	for (int32 X = -2000; X <= 8000; X += 1400)
+	{
+		const float Y = (X / 1400) % 2 ? 590 : -590;
+		Slab(FVector(X, Y, 270), FVector(14, 14, 540), 0, FLinearColor(0.02f, 0.02f, 0.02f));
+		Slab(FVector(X, Y + (Y > 0 ? -45 : 45), 535), FVector(30, 100, 14), 0, FLinearColor(0.02f, 0.02f, 0.02f));
+	}
+
+	FRandomStream Random(7);
+	const TCHAR* Litter[] = { TEXT("metal_trash_can"), TEXT("trashbag"), TEXT("cardboard_box_01"), TEXT("barrel_03"),
+		TEXT("old_military_crate"), TEXT("wooden_crate_02"), TEXT("fire_hydrant") };
+	for (int32 I = 0; I < 60; ++I)
+	{
+		const float X = Random.FRandRange(-2800, 8600);
+		if (FMath::Abs(X) < 900 || FMath::Abs(X - 5500) < 900) continue;
+		const float Y = (I % 2 ? 1 : -1) * Random.FRandRange(725, 765);
+		DCArt::Stand(W, DCArt::Models(FString(TEXT("/Game/Street/Models/")) + Litter[I % 7]), FVector(X, Y, 0), Random.FRandRange(0, 360), Made);
+	}
+}
+
+void ADCGameMode::CutAway(bool bAbove, const FVector2D& Look)
+{
+	const FVector2D Away(0.707, 0.707);   // the high camera looks this way
+	for (FTall& T : Tall)
+	{
+		const bool bLow = bAbove && FVector2D::DotProduct(FVector2D(T.Mid.X, T.Mid.Y) - Look * 100, Away) < -500;
+		if (bLow == T.bLow || !T.Actor.IsValid()) continue;
+		T.bLow = bLow;
+		const float K = bLow ? 0.22f : 1.f;
+		T.Actor->SetActorLocation(FVector(T.At.X, T.At.Y, T.At.Z * K));
+		T.Actor->SetActorScale3D(FVector(T.Scale.X, T.Scale.Y, T.Scale.Z * K));
+	}
+}
+
+// a lit shape that shines by itself, made from the street's plain material
+AActor* ADCGameMode::Glow(const FVector& At, const FVector& Size, const FLinearColor& Colour, float Strength, const TCHAR* Mesh)
+{
+	AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(At, FRotator::ZeroRotator);
+	A->SetMobility(EComponentMobility::Movable);
+	A->GetStaticMeshComponent()->SetStaticMesh(Shape(Mesh));
+	A->SetActorScale3D(Size / 100);
+	A->SetActorEnableCollision(false);
+	A->GetStaticMeshComponent()->SetCastShadow(false);
+	if (UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Street/Materials/M_Plain.M_Plain"), nullptr, LOAD_Quiet | LOAD_NoWarn))
+	{
+		UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(Base, A);
+		Mat->SetVectorParameterValue(TEXT("Tint"), Colour);
+		Mat->SetVectorParameterValue(TEXT("Glow"), FLinearColor(Strength, Strength, Strength));
+		A->GetStaticMeshComponent()->SetMaterial(0, Mat);
+	}
+	else Paint(A->GetStaticMeshComponent(), Colour);
+	return A;
+}
+
+// a fire: licking tongues of flame and a flickering light
+void ADCGameMode::Burn(const FVector& At, float Size)
+{
+	for (int32 I = 0; I < 7; ++I)
+	{
+		const FVector Off(FMath::FRandRange(-30.f, 30.f) * Size, FMath::FRandRange(-30.f, 30.f) * Size, 30 * Size);
+		Flames.Add(Glow(At + Off, FVector(28, 28, 75) * Size, I % 3 ? FLinearColor(1.f, 0.22f, 0.01f) : FLinearColor(1.f, 0.55f, 0.08f), I % 3 ? 5.f : 9.f, TEXT("Cone")));
+	}
+	UPointLightComponent* Light = NewObject<UPointLightComponent>(this);
+	Light->SetMobility(EComponentMobility::Movable);
+	Light->RegisterComponent();
+	Light->SetWorldLocation(At + FVector(0, 0, 130 * Size));
+	Light->SetIntensityUnits(ELightUnits::Candelas);
+	Light->SetLightColor(FLinearColor(1.f, 0.42f, 0.1f));
+	Light->SetAttenuationRadius(2000);
+	FireLights.Add(Light);
+}
+
+void ADCGameMode::BuildBlocks()
+{
+	for (AActor* A : Blocks) A->Destroy();
+	Blocks.Reset();
+	Tall.RemoveAll([](const FTall& T) { return !T.Actor.IsValid() || T.Actor->IsActorBeingDestroyed(); });
+	auto Add = [this](FVector At, FVector Size, FLinearColor Colour)
+	{
+		AStaticMeshActor* A = GetWorld()->SpawnActor<AStaticMeshActor>(At, FRotator::ZeroRotator);
+		A->SetMobility(EComponentMobility::Movable);
+		A->GetStaticMeshComponent()->SetStaticMesh(Shape(TEXT("Cube")));
+		A->SetActorScale3D(Size / 100);
+		A->SetActorEnableCollision(false);
+		Paint(A->GetStaticMeshComponent(), Colour);
+		Blocks.Add(A);
+	};
+	for (int32 X = -2800; X < 8800; X += 500) Add(FVector(X, 0, 1), FVector(200, 14, 2), FLinearColor(0.5f, 0.32f, 0.03f));
+	auto Long = [](const TArray<UStaticMesh*>& M) { const FVector S = DCArt::Bounds(M).GetSize(); return FMath::Max(S.X, S.Y); };
+	auto AlongX = [](const TArray<UStaticMesh*>& M) { const FVector S = DCArt::Bounds(M).GetSize(); return S.X >= S.Y; };
+	const TArray<UStaticMesh*> Car = DCArt::Models(TEXT("/Game/Street/Models/covered_car"));
+	const TArray<UStaticMesh*> Bag = DCArt::Models(TEXT("/Game/Street/Models/sandbags"));
+	const TArray<UStaticMesh*> Block = DCArt::Models(TEXT("/Game/Street/Models/concrete_road_barrier"));
+	for (const DC::FBoxRec& B : Sim->Boxes)
+	{
+		const FVector Size((B.MaxX - B.MinX) * 100, (B.MaxY - B.MinY) * 100, B.Height * 100);
+		const FVector At((B.MaxX + B.MinX) * 50, (B.MaxY + B.MinY) * 50, B.Height * 50);
+		const bool bWallY = Size.Y > Size.X;
+		if (B.Kind == DC::EBox::Building)
+		{
+			Add(At, Size - FVector(300, 300, 400), FLinearColor(0.012f, 0.01f, 0.01f));   // dark behind the fronts
+			Tall.Add({ Blocks.Last(), Blocks.Last()->GetActorLocation(), Blocks.Last()->GetActorScale3D(), At });
+		}
+		else if (B.Kind == DC::EBox::Car && Car.Num())
+			DCArt::Stand(GetWorld(), Car, FVector(At.X, At.Y, 0), (AlongX(Car) != bWallY) ? 0 : 90, Blocks);
+		else if (B.Kind == DC::EBox::Barrier && Block.Num())
+		{
+			const float Length = bWallY ? Size.Y : Size.X, Each = Long(Block);
+			const int32 Count = FMath::Max(1, FMath::RoundToInt(Length / Each));
+			for (int32 I = 0; I < Count; ++I)
+			{
+				const float Off = -Length / 2 + Length / Count * (I + 0.5f);
+				DCArt::Stand(GetWorld(), Block, FVector(At.X + (bWallY ? 0 : Off), At.Y + (bWallY ? Off : 0), 0),
+					(AlongX(Block) != bWallY) ? 0 : 90, Blocks);
+			}
+		}
+		else if (B.Kind == DC::EBox::Sandbag && Bag.Num())
+		{
+			const float Length = bWallY ? Size.Y : Size.X;
+			const int32 Count = FMath::Max(2, FMath::RoundToInt(Length / 58));
+			const float High = FMath::Max(8.f, float(DCArt::Bounds(Bag).GetSize().Z) * 0.82f);
+			for (int32 Row = 0; Row < FMath::CeilToInt(110 / High); ++Row)
+				for (int32 I = 0; I < Count - Row % 2; ++I)
+				{
+					const float Off = -Length / 2 + Length / Count * (I + 0.5f + 0.5f * (Row % 2));
+					DCArt::Stand(GetWorld(), Bag, FVector(At.X + (bWallY ? 0 : Off), At.Y + (bWallY ? Off : 0), Row * High),
+						(AlongX(Bag) != bWallY) ? 0 : 90, Blocks);
+				}
+		}
+		else
+			Add(At, Size, B.Kind == DC::EBox::Sandbag ? FLinearColor(0.25f, 0.18f, 0.09f)
+				: B.Kind == DC::EBox::Barrier ? FLinearColor(0.35f, 0.33f, 0.28f) : FLinearColor(0.04f, 0.07f, 0.1f));
+	}
+	Sim->bBoxesChanged = false;
+}
+
+void ADCGameMode::PlaySoundAt(const TCHAR* Name, const FVector& Where, float Volume)
+{
+	USoundWave* Sound = LoadObject<USoundWave>(nullptr, *FString::Printf(TEXT("/Game/Audio/%s.%s"), Name, Name), nullptr, LOAD_Quiet | LOAD_NoWarn);
+	if (!Sound) return;
+	static USoundAttenuation* Far = nullptr;
+	if (!Far)
+	{
+		Far = NewObject<USoundAttenuation>();
+		Far->AddToRoot();
+		Far->Attenuation.bAttenuate = true;
+		Far->Attenuation.bSpatialize = true;
+		Far->Attenuation.AttenuationShapeExtents = FVector(300);
+		Far->Attenuation.FalloffDistance = 4500;
+		Far->Attenuation.bAttenuateWithLPF = true;
+	}
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, Where, Volume, FMath::FRandRange(0.94f, 1.06f), 0, Far);
+}
+
+void ADCGameMode::Draw()
+{
+	if (Sim->bBoxesChanged) BuildBlocks();
+	TSet<int32> Seen;
+	auto Body = [this, &Seen](int32 Id, bool bSoldier)
+	{
+		Seen.Add(Id);
+		if (ADCBody** Found = Bodies.Find(Id)) return *Found;
+		ADCBody* B = GetWorld()->SpawnActor<ADCBody>();
+		B->Dress(bSoldier, Id);
+		Bodies.Add(Id, B);
+		return B;
+	};
+	for (const DC::FSoldier& S : Sim->Soldiers)
+	{
+		ADCBody* B = Body(S.Id, true);
+		B->Show(S.Pos, S.Yaw, DC::EZState::Walk, 1, S.bAlive);
+		B->SetHidden(S.Id == Sim->Controlled);
+	}
+	for (const DC::FZombie& Z : Sim->Zombies)
+		Body(Z.Id, false)->Show(Z.Pos, Z.Yaw, Z.State, Z.StateTime, Z.State != DC::EZState::Dead, Z.Speed);
+	for (auto It = Bodies.CreateIterator(); It; ++It)
+		if (!Seen.Contains(It.Key())) { It.Value()->Destroy(); It.RemoveCurrent(); }
+
+	ADCPawn* Pawn = Cast<ADCPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
+	for (const DC::FEvent& E : Sim->Events)
+	{
+		const FVector From(E.From.X * 100, E.From.Y * 100, E.From.Z * 100), To(E.To.X * 100, E.To.Y * 100, E.To.Z * 100);
+		switch (E.Type)
+		{
+		case DC::EEvent::Shot:
+		{
+			// the player's own tracer starts ahead of the sight so it never covers it
+			const FVector Start = E.bPlayer ? From + (To - From).GetSafeNormal() * 250 - FVector(0, 0, 18) : From;
+			if (!E.bPlayer || ++Shots % 3 == 0) DrawDebugLine(GetWorld(), Start, To, FColor(255, 190, 90), false, 0.04f, 0, 1.2f);
+			const DC::FSoldier* S = Sim->Find(E.Id);
+			Flash->SetWorldLocation(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 90);
+			// kept low and small for the player, so it never covers the sights
+			if (!E.bPlayer) MuzzleGlow->SetActorLocation(From + FRotator(0, S ? S->Yaw : 0, 0).Vector() * 95 - FVector(0, 0, 22));
+			MuzzleGlow->SetActorHiddenInGame(E.bPlayer);
+			FlashTime = 0.05f;
+			PlaySoundAt(*FString::Printf(TEXT("rifle%d"), FMath::RandRange(1, 3)), From, E.bPlayer ? 0.8f : 0.5f);
+			break;
+		}
+		case DC::EEvent::Bite:
+			if (E.bPlayer && Pawn) Pawn->Hit = 0.7f;
+			PlaySoundAt(*FString::Printf(TEXT("growl%d"), FMath::RandRange(1, 3)), From, 0.9f);
+			break;
+		case DC::EEvent::ZombieDeath:
+			if (E.Id % 2) PlaySoundAt(*FString::Printf(TEXT("moan%d"), FMath::RandRange(1, 11)), From, 0.5f);
+			break;
+		case DC::EEvent::ZombieGroan:
+			PlaySoundAt(*FString::Printf(TEXT("moan%d"), FMath::RandRange(1, 11)), From, 0.7f);
+			break;
+		case DC::EEvent::SoldierDeath:
+			if (const DC::FSoldier* S = Sim->Find(E.Id)) Say(S->Name + TEXT(" is down."));
+			break;
+		case DC::EEvent::Reload:
+			PlaySoundAt(TEXT("reload"), From, E.bPlayer ? 0.8f : 0.3f);
+			break;
+		case DC::EEvent::Wave:
+			Say(FString::Printf(TEXT("Wave %d"), E.Id));
+			break;
+		default: break;
+		}
+	}
+	Sim->Events.Reset();
+}
+
+void ADCGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	MessageTime -= DeltaSeconds;
+	Flash->SetIntensity((FlashTime -= DeltaSeconds) > 0 ? 25.f : 0.f);
+	if (!bPaused)
+	{
+		const DC::EPhase Before = Sim->Phase;
+		Accumulator = FMath::Min(Accumulator + DeltaSeconds, 0.2f);
+		while (Accumulator >= DC::Dt) { Accumulator -= DC::Dt; Sim->Step(); }
+		if (Sim->Phase != Before)
+		{
+			if (Sim->Phase == DC::EPhase::ReadyToPush) Say(TEXT("Block clear. Press G to push the barriers out."), 60);
+			if (Sim->Phase == DC::EPhase::Won) Say(TEXT("Both intersections are yours. You win. Press Enter to play again."), 999);
+			if (Sim->Phase == DC::EPhase::Lost) Say(TEXT("The line is gone. Press Enter to try again."), 999);
+		}
+	}
+	Draw();
+	if (FlashTime <= 0) MuzzleGlow->SetActorHiddenInGame(true);
+	const float Now = GetWorld()->TimeSeconds;
+	for (int32 I = 0; I < Flames.Num(); ++I)
+	{
+		const float Lick = 0.75f + 0.25f * FMath::Sin(Now * (7 + I % 5) + I * 1.7f) + 0.15f * FMath::Sin(Now * 17 + I);
+		const FVector Scale = Flames[I]->GetActorScale3D();
+		Flames[I]->SetActorScale3D(FVector(Scale.X, Scale.Y, Scale.X * 2.7f * Lick));
+	}
+	for (int32 I = 0; I < FireLights.Num(); ++I)
+		FireLights[I]->SetIntensity(170 * (0.85f + 0.15f * FMath::Sin(Now * 11 + I * 2) * FMath::Sin(Now * 5 + I)));
+
+	// -dcshot: two pictures for proof, one from each camera, then quit
+	if (FParse::Param(FCommandLine::Get(), TEXT("dcshot")))
+	{
+		ADCPawn* Pawn = Cast<ADCPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
+		const float Before = ShotTime;
+		ShotTime += DeltaSeconds;
+		auto At = [Before, this](float T) { return Before < T && ShotTime >= T; };
+		if (At(17) && Pawn) { if (APlayerController* PC = Cast<APlayerController>(Pawn->GetController())) PC->ConsoleCommand(TEXT("stat unit")); }
+		if (At(18)) FScreenshotRequest::RequestScreenshot(TEXT("play_first_person"), true, false);
+		if (At(19) && Pawn) Pawn->EnterOverseer();
+		if (At(23)) FScreenshotRequest::RequestScreenshot(TEXT("play_overseer"), true, false);
+		if (At(25)) FPlatformMisc::RequestExit(false);
+	}
+}
+
+void ADCGameMode::Restart()
+{
+	Sim = MakeUnique<DC::FSim>(FMath::Rand());
+	for (auto& Pair : Bodies) Pair.Value->Destroy();
+	Bodies.Reset();
+	bPaused = false;
+	if (ADCPawn* Pawn = Cast<ADCPawn>(UGameplayStatics::GetPlayerPawn(this, 0))) Pawn->EnterSoldier(Sim->Soldiers[0].Id);
+	Say(TEXT("Hold the intersection."), 6);
+}
+
+// A whole game with nobody at the controls, as fast as it will run: -dcauto
+void ADCGameMode::AutoFight()
+{
+	for (int32 Seed = 1; Seed <= 5; ++Seed)
+	{
+		DC::FSim Game(Seed);
+		int32 Ticks = 0;
+		for (; Ticks < 30 * 900 && Game.Phase != DC::EPhase::Won && Game.Phase != DC::EPhase::Lost; ++Ticks)
+		{
+			Game.Step();
+			Game.Events.Reset();
+			if (Game.Phase == DC::EPhase::ReadyToPush)
+			{
+				Game.PushOut();
+				while (Game.BuySoldier(FVector2D(Game.SoldiersAlive() - 4, 1.5f))) {}
+			}
+		}
+		const TCHAR* End = Game.Phase == DC::EPhase::Won ? TEXT("won") : Game.Phase == DC::EPhase::Lost ? TEXT("lost") : TEXT("unfinished");
+		UE_LOG(LogTemp, Display, TEXT("DCAUTO seed %d: %s at wave %d after %d s, %d soldiers left, %d points"),
+			Seed, End, Game.Wave, Ticks / 30, Game.SoldiersAlive(), Game.Points);
+	}
+	FPlatformMisc::RequestExit(false);
+}
+
+// ---------------------------------------------------------------- the player
+
+ADCPawn::ADCPawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
+	Camera->SetupAttachment(RootComponent);
+	Gun = CreateDefaultSubobject<USceneComponent>(TEXT("Gun"));
+	Gun->SetupAttachment(Camera);
+	const TCHAR* Names[] = { TEXT("Body"), TEXT("Barrel"), TEXT("Magazine"), TEXT("Sight") };
+	const FVector At[] = { { 38, 0, 0 }, { 66, 0, 1 }, { 40, 0, -10 }, { 36, 0, 7 } };
+	const FVector Size[] = { { 34, 6, 9 }, { 26, 2.5f, 2.5f }, { 7, 3.5f, 13 }, { 5, 1.5f, 4 } };
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	for (int32 I = 0; I < 4; ++I)
+	{
+		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Names[I]);
+		Part->SetStaticMesh(Cube.Object);
+		Part->SetupAttachment(Gun);
+		Part->SetRelativeLocation(At[I]);
+		Part->SetRelativeScale3D(Size[I] / 100);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+	}
+}
+
+void ADCPawn::BeginPlay()
+{
+	Super::BeginPlay();
+	FPostProcessSettings& Look2 = Camera->PostProcessSettings;
+	Look2.bOverride_AutoExposureMethod = true;
+	Look2.AutoExposureMethod = AEM_Manual;
+	Look2.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
+	Look2.AutoExposureApplyPhysicalCameraExposure = false;
+	Look2.bOverride_AutoExposureBias = true;
+	Look2.AutoExposureBias = 0.5f;
+	Look2.bOverride_MotionBlurAmount = true;
+	Look2.MotionBlurAmount = 0;
+	Look2.bOverride_ColorGain = true;
+	Look2.ColorGain = FVector4(1.12f, 1.0f, 0.88f, 1.f);   // warm, as in the mock-ups
+	Look2.bOverride_ColorContrast = true;
+	Look2.ColorContrast = FVector4(1.06f, 1.06f, 1.06f, 1.f);
+	Look2.bOverride_VignetteIntensity = true;
+	Look2.VignetteIntensity = 0.5f;
+	DCArt::Scan();
+	const TArray<UStaticMesh*> Rifle = DCArt::Models(TEXT("/Game/Casting/rifle"));
+	if (!Rifle.Num()) return;
+	TArray<USceneComponent*> Boxes = Gun->GetAttachChildren();
+	for (USceneComponent* Old : Boxes) Old->DestroyComponent();
+	const FBox Box = DCArt::Bounds(Rifle);
+	const FRotator Turn(0, -90, 0);
+	for (UStaticMesh* Mesh : Rifle)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetStaticMesh(Mesh);
+		Part->SetupAttachment(Gun);
+		Part->SetRelativeLocationAndRotation(FVector(44, 0, -4) - Turn.RotateVector(Box.GetCenter()), Turn);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->RegisterComponent();
+	}
+	UStaticMesh* Round = Shape(TEXT("Cylinder"));
+	auto Limb = [this, Round](FVector From, FVector To, float Thick, FLinearColor Colour)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetStaticMesh(Round);
+		Part->SetupAttachment(Gun);
+		Part->SetRelativeLocationAndRotation((From + To) / 2, FRotationMatrix::MakeFromZ(To - From).Rotator());
+		Part->SetRelativeScale3D(FVector(Thick, Thick, (To - From).Size()) / 100);
+		Part->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Part->SetCastShadow(false);
+		Part->RegisterComponent();
+		Paint(Part, Colour);
+	};
+	const FLinearColor Sleeve(0.09f, 0.11f, 0.045f), Glove(0.03f, 0.025f, 0.018f);
+	Limb(FVector(14, -30, -30), FVector(50, -4, -10), 8, Sleeve);
+	Limb(FVector(50, -4, -10), FVector(56, 0, -7), 6.5f, Glove);
+	Limb(FVector(0, 14, -30), FVector(32, 3, -12), 8.5f, Sleeve);
+	Limb(FVector(32, 3, -12), FVector(37, 0, -9), 6.5f, Glove);
+	bRealRifle = true;
+}
+
+void ADCPawn::EnterSoldier(int32 Id)
+{
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	if (!Mode->Sim->TakeControl(Id)) return;
+	bOverseer = false;
+	Selected = Id;
+	Camera->PostProcessSettings.AutoExposureBias = 0.5f;
+	Mode->CutAway(false, FVector2D::ZeroVector);
+	ViewYaw = Mode->Sim->Input.Yaw;
+	ViewPitch = 0;
+	Gun->SetVisibility(true, true);
+	for (USceneComponent* Part : Gun->GetAttachChildren())
+		if (!bRealRifle) if (UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Part)) Paint(Mesh, FLinearColor(0.02f, 0.022f, 0.02f));
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->bShowMouseCursor = false;
+		PC->SetInputMode(FInputModeGameOnly());
+	}
+}
+
+void ADCPawn::EnterOverseer()
+{
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	if (DC::FSoldier* S = Mode->Sim->Find(Mode->Sim->Controlled)) { Look = S->Pos; Selected = S->Id; }
+	Mode->Sim->Release();
+	bOverseer = true;
+	Camera->PostProcessSettings.AutoExposureBias = 1.5f;
+	Gun->SetVisibility(false, true);
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		PC->bShowMouseCursor = true;
+		FInputModeGameAndUI Both;
+		Both.SetHideCursorDuringCapture(false);
+		Both.SetLockMouseToViewportBehavior(EMouseLockMode::LockAlways);
+		PC->SetInputMode(Both);
+	}
+}
+
+void ADCPawn::Tick(float Delta)
+{
+	Super::Tick(Delta);
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!Mode || !Mode->Sim || !PC) return;
+	if (!bStarted) { bStarted = true; EnterSoldier(Mode->Sim->Soldiers[0].Id); }
+	Hit = FMath::Max(0.f, Hit - Delta);
+	DC::FSim& Sim = *Mode->Sim;
+
+	if (PC->WasInputKeyJustPressed(EKeys::Escape)) PC->ConsoleCommand(TEXT("quit"));
+	if (PC->WasInputKeyJustPressed(EKeys::P)) Mode->bPaused = !Mode->bPaused;
+	if (PC->WasInputKeyJustPressed(EKeys::Enter) && (Sim.Phase == DC::EPhase::Won || Sim.Phase == DC::EPhase::Lost)) { Mode->Restart(); return; }
+	if (PC->WasInputKeyJustPressed(EKeys::G) && Sim.PushOut()) Mode->Say(TEXT("Barriers out. Take the second intersection. 20 seconds."), 8);
+
+	if (!bOverseer && Sim.Controlled < 0)
+	{
+		Mode->Say(TEXT("You are down. Click another soldier, then press E."), 8);
+		EnterOverseer();
+		Selected = -1;
+	}
+	if (bOverseer) Overseer(Delta); else FirstPerson(Delta);
+}
+
+void ADCPawn::FirstPerson(float Delta)
+{
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	DC::FSim& Sim = *Mode->Sim;
+	DC::FSoldier* S = Sim.Find(Sim.Controlled);
+	if (!S) return;
+	if (PC->WasInputKeyJustPressed(EKeys::Tab)) { EnterOverseer(); return; }
+
+	float DX, DY;
+	PC->GetInputMouseDelta(DX, DY);
+	const bool bAim = PC->IsInputKeyDown(EKeys::RightMouseButton);
+	const float Speed = bAim ? 1.1f : 2.2f;
+	ViewYaw = FRotator::NormalizeAxis(ViewYaw + DX * Speed);
+	ViewPitch = FMath::Clamp(ViewPitch + DY * Speed, -75.f, 75.f);
+
+	DC::FInput& In = Sim.Input;
+	auto Held = [PC](const FKey& Key) { return PC->IsInputKeyDown(Key) ? 1.f : 0.f; };
+	In.Move = FVector2D(Held(EKeys::W) - Held(EKeys::S), Held(EKeys::D) - Held(EKeys::A));
+	In.bRun = PC->IsInputKeyDown(EKeys::LeftShift);
+	In.bAim = bAim;
+	In.bFire = PC->IsInputKeyDown(EKeys::LeftMouseButton);
+	if (PC->WasInputKeyJustPressed(EKeys::R))
+	{
+		// R always answers
+		if (S->Reload > 0) Mode->Say(TEXT("Already reloading"), 1);
+		else if (S->Mag >= 30) Mode->Say(TEXT("Magazine full"), 1);
+		else if (S->Reserve <= 0) Mode->Say(TEXT("No spare rounds"), 1.5f);
+		else Sim.Reload(*S);
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::V)) Sim.MeleeBlow(*S);
+
+	const bool bFiring = In.bFire && S->Mag > 0 && S->Reload <= 0;
+	if (bFiring && S->Cooldown <= 0)
+	{
+		Kick = FMath::Min(Kick + (bAim ? 0.7f : 1.2f), 5.f);
+		ViewPitch += bAim ? 0.12f : 0.25f;
+		ViewYaw += FMath::FRandRange(-0.15f, 0.15f);
+	}
+	Kick = FMath::FInterpTo(Kick, 0.f, Delta, 9.f);
+	In.Yaw = ViewYaw;
+	In.Pitch = ViewPitch;
+
+	const float Moving = In.Move.IsNearlyZero() ? 0.f : 1.f;
+	Bob += Delta * Moving * (In.bRun ? 13 : 8);
+	SetActorLocationAndRotation(Cm(S->Pos, 162 + FMath::Sin(Bob) * 2.5f * Moving), FRotator(0, ViewYaw, 0));
+	Camera->SetRelativeLocation(FVector::ZeroVector);
+	Camera->SetWorldRotation(FRotator(ViewPitch + Kick, ViewYaw, 0));
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, bAim ? 55.f : 90.f, Delta, 12.f));
+	const float Dip = S->Reload > 0 ? 14 : 0;
+	const FVector Rest = bAim ? FVector(-6, 0, -9) : FVector(4, 14, -17);
+	Gun->SetRelativeLocation(FMath::VInterpTo(Gun->GetRelativeLocation(), Rest - FVector(Kick * 1.5f, 0, Dip), Delta, 14.f));
+	Gun->SetRelativeRotation(FRotator(-Dip * 2 + Kick, 0, Dip));
+}
+
+bool ADCPawn::CursorOnGround(FVector2D& Out) const
+{
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	FVector From, Way;
+	if (!PC || !PC->DeprojectMousePositionToWorld(From, Way) || Way.Z > -0.05f) return false;
+	const FVector At = From - Way * (From.Z / Way.Z);
+	Out = FVector2D(At.X, At.Y) / 100;
+	return true;
+}
+
+void ADCPawn::Overseer(float Delta)
+{
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	DC::FSim& Sim = *Mode->Sim;
+	auto Held = [PC](const FKey& Key) { return PC->IsInputKeyDown(Key) ? 1.f : 0.f; };
+	const float Turn = 45;
+	const FVector Push = FRotator(0, Turn, 0).RotateVector(FVector(Held(EKeys::W) - Held(EKeys::S), Held(EKeys::D) - Held(EKeys::A), 0)) * Zoom * 0.7f * Delta;
+	Look.X = FMath::Clamp(Look.X + Push.X, -20.0, 80.0);
+	Look.Y = FMath::Clamp(Look.Y + Push.Y, -20.0, 20.0);
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp)) Zoom -= 4;
+	if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown)) Zoom += 4;
+	Zoom = FMath::Clamp(Zoom, 24.f, 90.f);
+	const FRotator Down(-48, Turn, 0);
+	SetActorLocationAndRotation(Cm(Look) - Down.Vector() * Zoom * 100, FRotator::ZeroRotator);
+	Camera->SetWorldRotation(Down);
+	Camera->SetFieldOfView(40);
+	Mode->CutAway(true, Look);
+
+	FVector2D Point;
+	const bool bPoint = CursorOnGround(Point);
+	if (bPoint && PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
+	{
+		int32 Found = -1;
+		double Best = 2.5;
+		for (const DC::FSoldier& S : Sim.Soldiers)
+			if (S.bAlive && FVector2D::Distance(S.Pos, Point) < Best) { Best = FVector2D::Distance(S.Pos, Point); Found = S.Id; }
+		const float Now = GetWorld()->TimeSeconds;
+		if (Found >= 0 && Found == Selected && Now - LastClick < 0.4f) { EnterSoldier(Found); return; }
+		Selected = Found;
+		LastClick = Now;
+	}
+	if (bPoint && PC->WasInputKeyJustPressed(EKeys::RightMouseButton)) Sim.Order(Selected, Point);
+	if (bPoint && PC->WasInputKeyJustPressed(EKeys::B))
+		Mode->Say(Sim.BuySoldier(Point) ? TEXT("Soldier placed") : TEXT("Cannot: 150 points and open ground needed"), 2);
+	if (bPoint && PC->WasInputKeyJustPressed(EKeys::V))
+		Mode->Say(Sim.BuySandbags(Point, Held(EKeys::LeftShift) > 0 ? 90 : 0) ? TEXT("Sandbags placed") : TEXT("Cannot: 60 points and open ground needed"), 2);
+	if (PC->WasInputKeyJustPressed(EKeys::Tab) || PC->WasInputKeyJustPressed(EKeys::E))
+	{
+		int32 Id = Selected;
+		if (!Sim.Find(Id) || !Sim.Find(Id)->bAlive)
+			for (const DC::FSoldier& S : Sim.Soldiers)
+				if (S.bAlive) { Id = S.Id; break; }
+		EnterSoldier(Id);
+	}
+}
+
+// ---------------------------------------------------------------- the readout
+
+void ADCHUD::DrawHUD()
+{
+	Super::DrawHUD();
+	ADCGameMode* Mode = GetWorld()->GetAuthGameMode<ADCGameMode>();
+	ADCPawn* Pawn = Cast<ADCPawn>(GetOwningPawn());
+	if (!Mode || !Mode->Sim || !Pawn || !Canvas) return;
+	DC::FSim& Sim = *Mode->Sim;
+	UFont* Font = GEngine->GetLargeFont();
+	const float W = Canvas->SizeX, H = Canvas->SizeY, S = H / 1080.f;
+	const FLinearColor Panel(0.006f, 0.005f, 0.005f, 0.82f), White(0.86f, 0.82f, 0.72f), Dim(0.55f, 0.52f, 0.46f), Coral(1.f, 0.12f, 0.065f), Ink(0.01f, 0.008f, 0.006f);
+	// Size is the letter height on a 1080p screen
+	auto Measure = [this, Font, S](const FString& T, float Size) { float TW = 0, TH = 0; GetTextSize(T, TW, TH, Font, 1); return TH > 0 ? TW * Size * S / TH : 0.f; };
+	auto Text = [this, Font, S, &Measure](const FString& T, float X, float Y, FLinearColor C, float Size, int32 Align = 0)
+	{
+		float TW = 0, TH = 0;
+		GetTextSize(T, TW, TH, Font, 1);
+		if (TH <= 0) return;
+		X -= Measure(T, Size) * (Align / 2.f);
+		DrawText(T, C, X, Y, Font, Size * S / TH);
+	};
+	auto Box = [this](float X, float Y, float BW, float BH, FLinearColor C) { DrawRect(C, X, Y, BW, BH); };
+
+	// the objective
+	const bool bFirst = Sim.Phase <= DC::EPhase::ReadyToPush;
+	Box(48 * S, 44 * S, 420 * S, 146 * S, Panel);
+	Text(bFirst ? TEXT("Hold the first crossing") : TEXT("Take the second crossing"), 70 * S, 62 * S, White, 36);
+	Text(FString::Printf(TEXT("Wave %d, %d still coming"), Sim.Wave, Sim.Alive() + Sim.ToSpawn), 70 * S, 110 * S, White, 27);
+	Text(FString::Printf(TEXT("%d points to spend"), Sim.Points), 70 * S, 147 * S, Dim, 27);
+	if (Mode->MessageTime > 0)
+	{
+		const float MW = Measure(Mode->Message, 30) + 44 * S;
+		Box((W - MW) / 2, 210 * S, MW, 58 * S, Coral);
+		Text(Mode->Message, W / 2, 222 * S, Ink, 30, 1);
+	}
+	if (Mode->bPaused) Text(TEXT("PAUSED (P)"), W / 2, H * 0.42f, White, 60, 1);
+
+	if (Pawn->bOverseer)
+	{
+		// the squad, with a bar each
+		const int32 Men = Sim.SoldiersAlive();
+		float Y = H - (44 + 30 + Men * 43) * S;
+		Box(48 * S, Y, 330 * S, (30 + Men * 43) * S, Panel);
+		Y += 22 * S;
+		for (const DC::FSoldier& Man : Sim.Soldiers)
+		{
+			if (!Man.bAlive) continue;
+			const bool bPicked = Man.Id == Pawn->Selected;
+			Text(Man.Name, 70 * S, Y, bPicked ? Coral : White, 27);
+			Box(204 * S, Y + 9 * S, 152 * S, 12 * S, FLinearColor(0.1f, 0.095f, 0.09f));
+			Box(204 * S, Y + 9 * S, 152 * S * Man.Health / 100, 12 * S, Man.Health < 40 ? Coral : White);
+			Y += 43 * S;
+			const FVector At = Project(FVector(Man.Pos.X * 100, Man.Pos.Y * 100, 215));
+			Box(At.X - 9 * S, At.Y - 5 * S, 18 * S, 5 * S, bPicked ? Coral : White);
+			if (bPicked) Text(Man.Name, At.X, At.Y - 34 * S, White, 24, 1);
+		}
+		// what can be done from up here
+		const TCHAR* Keys[][2] = { { TEXT("Click"), TEXT("pick a soldier") }, { TEXT("Right-click"), TEXT("move him") }, { TEXT("E"), TEXT("take him over") },
+			{ TEXT("B"), TEXT("new soldier, 150") }, { TEXT("V"), TEXT("sandbags, 60") }, { TEXT("G"), TEXT("push out when clear") }, { TEXT("WASD, wheel"), TEXT("look around") } };
+		float KY = H - (44 + 62 + 7 * 36) * S;
+		Box(W - 448 * S, KY, 400 * S, (62 + 7 * 36) * S, Panel);
+		Text(TEXT("Command"), W - 426 * S, KY + 14 * S, White, 31);
+		KY += 58 * S;
+		for (const auto& Key : Keys)
+		{
+			Text(Key[0], W - 426 * S, KY, White, 25);
+			Text(Key[1], W - 70 * S, KY, Dim, 25, 2);
+			KY += 36 * S;
+		}
+	}
+	else if (DC::FSoldier* Man = Sim.Find(Sim.Controlled))
+	{
+		const float CX = W / 2, CY = H / 2, Gap = (Sim.Input.bAim ? 4 : 12) * S;
+		const FLinearColor Cross(1, 1, 1, 0.8f);
+		Box(CX - 1, CY - 1, 2, 2, Cross);
+		Box(CX - Gap - 10 * S, CY - 1, 10 * S, 3 * S, Cross);
+		Box(CX + Gap, CY - 1, 10 * S, 3 * S, Cross);
+		Box(CX - 1, CY + Gap, 3 * S, 10 * S, Cross);
+		Box(48 * S, H - 170 * S, 330 * S, 126 * S, Panel);
+		Text(Man->Name, 70 * S, H - 156 * S, White, 28);
+		Text(FString::FromInt(FMath::CeilToInt(Man->Health)), 356 * S, H - 156 * S, Man->Health < 40 ? Coral : White, 28, 2);
+		Box(70 * S, H - 114 * S, 286 * S, 12 * S, FLinearColor(0.1f, 0.095f, 0.09f));
+		Box(70 * S, H - 114 * S, 286 * S * Man->Health / 100, 12 * S, Man->Health < 40 ? Coral : White);
+		Text(TEXT("Tab: command from above"), 70 * S, H - 88 * S, Dim, 23);
+		Box(W - 348 * S, H - 112 * S, 300 * S, 68 * S, Panel);
+		Text(TEXT("Rifle"), W - 326 * S, H - 90 * S, White, 27);
+		if (Man->Reload > 0) Text(TEXT("Reloading"), W - 70 * S, H - 92 * S, Coral, 30, 2);
+		else
+		{
+			const FString Spare = FString::Printf(TEXT(" / %d"), Man->Reserve);
+			Text(Spare, W - 70 * S, H - 88 * S, Dim, 27, 2);
+			Text(FString::FromInt(Man->Mag), W - 70 * S - Measure(Spare, 27), H - 104 * S, Man->Mag <= 6 ? Coral : White, 48, 2);
+		}
+	}
+	const float Hurt = Pawn->Hit;
+	if (Hurt > 0)
+	{
+		const FLinearColor Edge(0.5f, 0, 0, FMath::Min(0.55f, Hurt));
+		const float T = 45 * S;
+		DrawRect(Edge, 0, 0, W, T); DrawRect(Edge, 0, H - T, W, T);
+		DrawRect(Edge, 0, T, T, H - 2 * T); DrawRect(Edge, W - T, T, T, H - 2 * T);
+	}
+}

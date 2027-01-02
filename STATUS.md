@@ -7,6 +7,10 @@ Rewrite this file at the end of every work session. Keep it under one page.
 **Playable build:** `npm start` opens the demo (day; `?time=night`, `?quality=low`).
 **Branch:** `claude/optimistic-pasteur-76nybu` (no pull request)
 
+## Now: a playable game in Unreal (2027-01-01)
+
+`play.bat` starts it. The list, what was checked and what is rough are at the end of `PLAYTHROUGH.md`. Next: Nathan plays it and says what is wrong.
+
 ## Done
 - Lane B (switch): sim, overseer, first person, 21 tests passing. Real mouse aim, frame rate and WebGPU unchecked.
 - Lane A (look): soldier, 8 zombie types, rifle, first-person arms, street, day and night, as **still scenes only** (`npm run shots`, pictures in `shots/`, earlier set in `shots/before/`).
